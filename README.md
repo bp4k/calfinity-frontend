@@ -6,7 +6,7 @@ Backend: https://github.com/bp4k/calfinity-backend
 
 ## Setup
 
-Use Node.js 25.6.1, matching `.nvmrc` and CI. If you use nvm:
+Use Node.js 22, matching `.nvmrc` and CI. If you use nvm:
 
 ```bash
 nvm install
