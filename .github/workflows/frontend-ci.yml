@@ -35,11 +35,11 @@ jobs:
         run: npm run typecheck
       - name: Check formatting
         run: npm run format:check
-      - name: Run tests if configured
-        run: npm test --if-present
+      - name: Run tests
+        run: npm test
       - name: Build production frontend
         env:
-          VITE_API_BASE_URL: /api
+          VITE_API_BASE_URL: /api/v1
           VITE_KEYCLOAK_URL: https://keycloak.example.com
           VITE_KEYCLOAK_REALM: calfinity
           VITE_KEYCLOAK_CLIENT_ID: calfinity-frontend
