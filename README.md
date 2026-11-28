@@ -6,7 +6,7 @@ Backend: https://github.com/bp4k/calfinity-backend
 
 ## Setup
 
-Use Node.js 25.6.1, matching `.nvmrc` and CI. If you use nvm:
+Use Node.js 22, matching `.nvmrc` and CI. If you use nvm:
 
 ```bash
 nvm install
@@ -72,7 +72,7 @@ Include a summary, validation results, and screenshots for visible changes.
 
 ## CI and deployment
 
-The CI workflow in `.github/workflows/ci.yml` has a 15-minute job timeout and
+The CI workflow in `.github/workflows/frontend-ci.yml` has a 15-minute job timeout and
 cancels older runs for the same pull request or branch when a new run starts.
 After all checks pass, it uploads `dist/` as the `frontend-build` artifact,
 available for 7 days from the workflow run's page in GitHub Actions.

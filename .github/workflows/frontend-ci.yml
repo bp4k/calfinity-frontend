@@ -2,18 +2,21 @@ name: Frontend CI
 
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: frontend-ci-${{ github.workflow }}-${{ github.ref }}
+  group: frontend-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   checks:
+    name: Lint, Test, and Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,15 +27,22 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Install dependencies
+      - name: Install locked dependencies
         run: npm ci
-      - name: Check lint
+      - name: Run lint
         run: npm run lint
       - name: Check TypeScript
         run: npm run typecheck
       - name: Check formatting
         run: npm run format:check
+      - name: Run tests if configured
+        run: npm test --if-present
       - name: Build production frontend
+        env:
+          VITE_API_BASE_URL: /api
+          VITE_KEYCLOAK_URL: https://keycloak.example.com
+          VITE_KEYCLOAK_REALM: calfinity
+          VITE_KEYCLOAK_CLIENT_ID: calfinity-frontend
         run: npm run build
       - name: Upload production build
         uses: actions/upload-artifact@v4
