@@ -30,6 +30,7 @@ Use npm and commit `package-lock.json` when dependencies change.
 | `npm run dev`          | Start the development server      |
 | `npm run build`        | Type-check and build into `dist/` |
 | `npm run preview`      | Preview the production build      |
+| `npm test`             | Run API client tests              |
 | `npm run lint`         | Run ESLint                        |
 | `npm run typecheck`    | Check TypeScript                  |
 | `npm run format`       | Format files with Prettier        |
@@ -37,11 +38,47 @@ Use npm and commit `package-lock.json` when dependencies change.
 
 ## Environment
 
-`.env.example` documents the proposed API base path. When API integration is added,
-copy it to `.env.local` and read `VITE_API_BASE_URL` through Vite's environment API.
-The starter page does not make API requests, and no development proxy is configured yet.
-Agree on the backend port, API prefix, and authentication flow before connecting it.
-Production hosting will also need API routing configuration.
+Copy `.env.example` to `.env.local` for local configuration. The API client defaults
+to `/api/v1`, matching the backend's versioned endpoints. During `npm run dev`,
+Vite forwards `/api` requests to `API_PROXY_TARGET` (default `http://localhost:8080`)
+without rewriting the path. The backend must be running for API calls to succeed.
+The placeholder page still makes no API requests.
+
+Use the shared client for JSON requests:
+
+```ts
+import { api } from './lib/api'
+
+const profile = await api.request<{
+  first_name: string
+  last_name: string
+  email: string
+}>('me', { accessToken })
+
+// JSON bodies, request headers, and AbortSignal are supported.
+await api.request('calendars', {
+  method: 'POST',
+  accessToken,
+  json: { name: 'Personal', type: 'PERSONAL' },
+  signal: abortController.signal,
+})
+```
+
+`request<T>` returns parsed JSON typed as `T`, or `undefined` for an empty response.
+Types describe the expected payload; they do not validate server data at runtime.
+Non-2xx responses throw `ApiError` with `status` and the parsed JSON or text `body`.
+Network failures and aborts propagate to the caller. Successful non-JSON responses
+are rejected, which also catches a static host returning the SPA HTML for an API URL.
+Pass an access token per request; the client does not store tokens, perform login,
+refresh tokens, or retry requests. The Keycloak example variables are reserved for
+future authentication integration and are currently unused.
+
+For production, either configure hosting to forward `/api/*` to the backend, or
+set `VITE_API_BASE_URL=https://your-backend.example.com/api/v1` **at build time**.
+An absolute backend URL requires backend CORS to allow the frontend origin.
+`npm start` serves static files only; the Vite development proxy does not run on
+Cloud Run or with `npm run preview`. Production proxying must also preserve backend
+login and OAuth callback routes when authentication integration is added.
 
 Variables prefixed with `VITE_` are visible in the browser. Never put secrets in them.
 
@@ -53,7 +90,7 @@ Variables prefixed with `VITE_` are visible in the browser. Never put secrets in
 - `src/app/`: Future app configuration and routing
 - `src/components/`: Shared UI
 - `src/pages/`: Page components
-- `src/lib/`: Shared utilities and future API client
+- `src/lib/`: Shared utilities and API client
 - `src/styles/`: Shared styles
 
 Reserved folders contain `.gitkeep` files so Git preserves them.
@@ -61,6 +98,7 @@ Reserved folders contain `.gitkeep` files so Git preserves them.
 ## Before opening a pull request
 
 ```bash
+npm test
 npm run lint
 npm run typecheck
 npm run format:check
