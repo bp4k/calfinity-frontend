@@ -70,6 +70,19 @@ npm run build
 GitHub Actions runs these checks on pull requests and pushes to `main`.
 Include a summary, validation results, and screenshots for visible changes.
 
+## CI and deployment
+
+The CI workflow in `.github/workflows/frontend-ci.yml` has a 15-minute job timeout and
+cancels older runs for the same pull request or branch when a new run starts.
+After all checks pass, it uploads `dist/` as the `frontend-build` artifact,
+available for 7 days from the workflow run's page in GitHub Actions.
+The build artifact is not a deployment.
+
+Before adding deployment, confirm the hosting provider, target cloud project,
+deployment credentials, production API URL and routing, and authentication settings
+with the team. Location Lens uses Google App Engine, but Calfinity's hosting has
+not been confirmed. No deployment workflow is configured yet.
+
 ## Next work
 
 The initial scaffold contains a calendar placeholder. Authentication, the calendar UI,
