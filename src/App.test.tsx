@@ -1,108 +1,77 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from './App'
-import { ApiError } from './lib/api'
-import { beginLogin, clearSession, getProfile } from './lib/auth'
-vi.mock('./lib/auth', () => ({
-  beginLogin: vi.fn(),
-  clearSession: vi.fn(),
-  getProfile: vi.fn(),
-}))
+import { beginLogin, getProfile } from './lib/auth'
+vi.mock('./lib/auth', () => ({ beginLogin: vi.fn(), getProfile: vi.fn() }))
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
-  vi.useRealTimers()
 })
-const session = () => ({ accessToken: 'test', expiresAt: Date.now() + 60000 })
 const profile = {
   first_name: 'Alex',
   last_name: 'Lee',
   email: 'alex@example.com',
 }
-it('starts login from the welcome page', async () => {
-  render(<App initialAuth={{ session: null, message: '' }} />)
+it('starts login from the existing placeholder page', async () => {
+  render(<App initialAuth={{ accessToken: null, message: '' }} />)
   await userEvent.click(
-    screen.getByRole('button', { name: /Sign in to Calfinity/ }),
+    screen.getByRole('button', { name: 'Sign in to Calfinity' }),
+  )
+  expect(beginLogin).toHaveBeenCalledOnce()
+  expect(screen.getByText('Calendar view coming soon.')).toBeTruthy()
+})
+it('loads the profile using callback credentials', async () => {
+  vi.mocked(getProfile).mockResolvedValue(profile)
+  render(<App initialAuth={{ accessToken: 'test', message: '' }} />)
+  expect(screen.getByRole('status').textContent).toBe('Loading your profile…')
+  expect(await screen.findByText('Signed in as Alex.')).toBeTruthy()
+  expect(screen.getByText('alex@example.com')).toBeTruthy()
+  expect(getProfile).toHaveBeenCalledWith('test', expect.any(AbortSignal))
+})
+it('shows profile failures and lets the user start login again', async () => {
+  vi.mocked(getProfile).mockRejectedValue(new Error('Failed'))
+  render(<App initialAuth={{ accessToken: 'test', message: '' }} />)
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Sign in to Calfinity' }),
   )
   expect(beginLogin).toHaveBeenCalledOnce()
 })
-it('shows the authenticated profile and signs out locally', async () => {
-  vi.mocked(getProfile).mockResolvedValue(profile)
-  render(<App initialAuth={{ session: session(), message: '' }} />)
-  expect(await screen.findByText('Welcome, Alex.')).toBeTruthy()
-  expect(screen.getByText('Signed in as alex@example.com')).toBeTruthy()
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Sign out of Calfinity' }),
-  )
-  expect(clearSession).toHaveBeenCalled()
-  expect(
-    screen.getByRole('button', { name: /Sign in to Calfinity/ }),
-  ).toBeTruthy()
-})
-it('clears a rejected session on HTTP 401', async () => {
-  vi.mocked(getProfile).mockRejectedValue(
-    new ApiError(401, 'Unauthorized', undefined),
-  )
-  render(<App initialAuth={{ session: session(), message: '' }} />)
-  expect(
-    await screen.findByText('Your session expired. Please sign in again.'),
-  ).toBeTruthy()
-  expect(clearSession).toHaveBeenCalled()
-})
-it('allows retry after a temporary profile failure', async () => {
-  vi.mocked(getProfile)
-    .mockRejectedValueOnce(new TypeError('Network'))
-    .mockResolvedValueOnce(profile)
-  render(<App initialAuth={{ session: session(), message: '' }} />)
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Try again' }),
-  )
-  expect(await screen.findByText('Welcome, Alex.')).toBeTruthy()
-})
 it('aborts the profile request on unmount', async () => {
   vi.mocked(getProfile).mockResolvedValue(profile)
-  const view = render(<App initialAuth={{ session: session(), message: '' }} />)
+  const view = render(
+    <App initialAuth={{ accessToken: 'test', message: '' }} />,
+  )
   await waitFor(() => expect(getProfile).toHaveBeenCalled())
   const signal = vi.mocked(getProfile).mock.calls[0][1]
   view.unmount()
   expect(signal.aborted).toBe(true)
 })
-
-it('expires an active session and removes the authenticated workspace', async () => {
-  vi.useFakeTimers()
-  vi.mocked(getProfile).mockResolvedValue(profile)
+it('shows callback errors without requesting a profile', () => {
   render(
     <App
       initialAuth={{
-        session: { accessToken: 'test', expiresAt: Date.now() + 1000 },
-        message: '',
+        accessToken: null,
+        message: 'Login could not be completed.',
       }}
     />,
   )
-  await act(async () => {
-    await Promise.resolve()
-  })
-  expect(screen.getByText('Welcome, Alex.')).toBeTruthy()
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1000)
-  })
-  expect(
-    screen.getByText('Your session expired. Please sign in again.'),
-  ).toBeTruthy()
-  expect(screen.queryByText('Welcome, Alex.')).toBeNull()
-  expect(clearSession).toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Login could not be completed.',
+  )
+  expect(getProfile).not.toHaveBeenCalled()
 })
-it('shows a helpful error if login cannot access browser storage', async () => {
+it('shows login storage failures', async () => {
   vi.mocked(beginLogin).mockImplementation(() => {
     throw new Error('Blocked')
   })
-  render(<App initialAuth={{ session: null, message: '' }} />)
+  render(<App initialAuth={{ accessToken: null, message: '' }} />)
   await userEvent.click(
-    screen.getByRole('button', { name: /Sign in to Calfinity/ }),
+    screen.getByRole('button', { name: 'Sign in to Calfinity' }),
   )
-  expect(screen.getByRole('status').textContent).toContain(
+  expect(screen.getByRole('alert').textContent).toContain(
     'Unable to start login',
   )
 })

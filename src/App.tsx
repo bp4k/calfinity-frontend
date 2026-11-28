@@ -1,50 +1,24 @@
 import { useEffect, useState } from 'react'
-import { ApiError } from './lib/api'
-import { beginLogin, clearSession, getProfile } from './lib/auth'
-import type { AuthState, Profile } from './lib/auth'
+import { beginLogin, getProfile } from './lib/auth'
+import type { LoginResult, Profile } from './lib/auth'
 
-function App({ initialAuth }: { initialAuth: AuthState }) {
-  const [session, setSession] = useState(initialAuth.session)
+function App({ initialAuth }: { initialAuth: LoginResult }) {
   const [message, setMessage] = useState(initialAuth.message)
   const [profile, setProfile] = useState<Profile | null>(null)
-  const [error, setError] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-
-  function signOut(reason = '') {
-    try {
-      clearSession()
-    } catch {
-      /* Memory state still clears if storage is blocked. */
-    }
-    setSession(null)
-    setProfile(null)
-    setMessage(reason)
-  }
+  const [profileError, setProfileError] = useState(false)
 
   useEffect(() => {
-    if (!session) return
+    if (!initialAuth.accessToken) return
     const controller = new AbortController()
-    const timer = window.setTimeout(
-      () => {
-        signOut('Your session expired. Please sign in again.')
-      },
-      Math.max(0, session.expiresAt - Date.now()),
-    )
-    getProfile(session, controller.signal)
+    getProfile(initialAuth.accessToken, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setProfile(value)
       })
-      .catch((failure: unknown) => {
-        if (controller.signal.aborted) return
-        if (failure instanceof ApiError && failure.status === 401) {
-          signOut('Your session expired. Please sign in again.')
-        } else setError(true)
+      .catch(() => {
+        if (!controller.signal.aborted) setProfileError(true)
       })
-    return () => {
-      controller.abort()
-      window.clearTimeout(timer)
-    }
-  }, [session, attempt])
+    return () => controller.abort()
+  }, [initialAuth.accessToken])
 
   function login() {
     try {
@@ -57,92 +31,32 @@ function App({ initialAuth }: { initialAuth: AuthState }) {
   }
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <a className="brand" href="/">
-          Calfinity<span>YOUR CALENDARS, CONNECTED</span>
-        </a>
-        {session && (
-          <button className="secondary" onClick={() => signOut()}>
-            Sign out of Calfinity
-          </button>
-        )}
-      </header>
-      <main>
-        {!session ? (
-          <section className="welcome" aria-labelledby="welcome-title">
-            <p className="eyebrow">A LITTLE MORE IN SYNC</p>
-            <h1 id="welcome-title">
-              Make room for
-              <br />
-              what matters.
-            </h1>
-            <p className="intro">
-              A home for your personal calendars, shared plans, and the
-              traditions you keep.
+    <main>
+      <h1>Calfinity</h1>
+      <p>Your calendars, connected.</p>
+      <section aria-label="Account">
+        {message && <p role="alert">{message}</p>}
+        {!initialAuth.accessToken ? (
+          <button onClick={login}>Sign in to Calfinity</button>
+        ) : profileError ? (
+          <p role="alert">Unable to load your profile. Please sign in again.</p>
+        ) : profile ? (
+          <>
+            <p>
+              Signed in{profile.first_name ? ` as ${profile.first_name}` : ''}.
             </p>
-            {message && (
-              <p role="status" className="notice">
-                {message}
-              </p>
-            )}
-            <button onClick={login}>
-              Sign in to Calfinity <span aria-hidden="true">↗</span>
-            </button>
-            <p className="hint">
-              Continue with your organization’s sign-in provider.
-            </p>
-          </section>
+            {profile.email && <p>{profile.email}</p>}
+          </>
         ) : (
-          <section className="workspace" aria-labelledby="workspace-title">
-            <aside>
-              <p className="eyebrow">YOUR SPACE</p>
-              <h2>Calendars</h2>
-              <p>Your calendars will appear here.</p>
-            </aside>
-            <div className="content">
-              <p className="eyebrow">CALFINITY</p>
-              <h1 id="workspace-title">
-                {profile
-                  ? `Welcome${profile.first_name ? `, ${profile.first_name}` : ''}.`
-                  : 'Your workspace'}
-              </h1>
-              {profile ? (
-                <>
-                  {profile.email && (
-                    <p className="account">Signed in as {profile.email}</p>
-                  )}
-                  <div className="empty">
-                    <h2>Your plans start here.</h2>
-                    <p>
-                      Calendar creation and event management are coming next.
-                    </p>
-                  </div>
-                </>
-              ) : error ? (
-                <div role="alert">
-                  <p>
-                    We couldn’t load your profile. Check your connection and try
-                    again.
-                  </p>
-                  <button
-                    onClick={() => {
-                      setError(false)
-                      setAttempt(attempt + 1)
-                    }}
-                  >
-                    Try again
-                  </button>
-                </div>
-              ) : (
-                <p role="status">Loading your profile…</p>
-              )}
-            </div>
-          </section>
+          <p role="status">Loading your profile…</p>
         )}
-      </main>
-      <footer>Personal plans. Shared moments. Your calendar.</footer>
-    </div>
+        {profileError && <button onClick={login}>Sign in to Calfinity</button>}
+      </section>
+      <section aria-label="Calendar">
+        <h2>Calendar</h2>
+        <p>Calendar view coming soon.</p>
+      </section>
+    </main>
   )
 }
 

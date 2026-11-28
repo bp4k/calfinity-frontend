@@ -2,9 +2,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
-import { restoreSession } from './lib/auth'
+import { readLoginCallback } from './lib/auth'
 
-const initialAuth = restoreSession()
+const initialAuth = readLoginCallback()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

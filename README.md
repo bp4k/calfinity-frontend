@@ -83,7 +83,7 @@ Variables prefixed with `VITE_` are visible in the browser. Never put secrets in
 
 ## Source structure
 
-- `src/App.tsx`: Sign-in page and authenticated shell
+- `src/App.tsx`: Login and profile loading
 - `src/main.tsx`: React entry point
 - `src/index.css`: Global styles
 - `src/app/`: Future app configuration and routing
@@ -122,7 +122,7 @@ not been confirmed. No deployment workflow is configured yet.
 
 ## Next work
 
-Authentication and a workspace shell are implemented. The calendar UI,
+Login/callback handling and profile loading are implemented. The calendar UI,
 event management, sharing, recurrence, calendar conversion, and synchronization will
 be implemented in subsequent PRs.
 
@@ -149,8 +149,8 @@ reduces URL disclosure. Credentials still reach the hosting server in the initia
 callback URL; configure request logs accordingly. A future backend code-exchange
 flow would avoid putting bearer tokens in callback URLs.
 
-Tokens live in tab-scoped sessionStorage (not localStorage), allowing reloads.
-The app checks expiry, validates `/me`, clears rejected sessions on 401, and offers
-retry for temporary profile errors. Sessions last at most 24 hours; no refresh API
-is available. Sign out clears the Calfinity tab session only; it does not terminate
-the backend or Keycloak SSO session, so a subsequent sign-in may reuse SSO.
+The access token stays in memory for the current page only; reloading requires
+sign-in again. Only the pending-login marker is stored in sessionStorage. Profile
+loading uses `/api/v1/me` and shows loading and failure states. Session persistence,
+expiry handling, refresh, retry controls, sign-out, and an authenticated workspace
+shell are deferred to later PRs.
