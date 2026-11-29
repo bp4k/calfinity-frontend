@@ -72,6 +72,27 @@ are rejected, which also catches a static host returning the SPA HTML for an API
 Pass an access token per request; the client does not store tokens, perform login,
 refresh tokens, or retry requests. The Keycloak example variables are unused: authentication is owned by the backend.
 
+### Event API client
+
+`createEventApi(api, getAccessToken)` adds typed `getEvents(calendarId)`,
+`createEvent(request)`, `updateEvent(eventId, request)`, and `deleteEvent(eventId)`
+methods. Supply the authentication context's asynchronous token getter; it is
+called for every request so refreshed tokens are used without storing them here.
+The client uses `VITE_API_BASE_URL` through the shared `api` instance.
+
+Event paths are relative to that base: `calendars/{calendarId}/events` for event
+definitions, and `events` / `events/{eventId}` for mutations. The event endpoints
+will be added in subsequent backend PRs; this client does not make the placeholder
+page interactive. Updates include the event's `version` for concurrency checks.
+Source dates remain calendar-system fields, including date-only all-day values;
+the client does not convert them to JavaScript dates or expand recurrence.
+
+Every method accepts an optional `{ signal }` for cancellation. HTTP failures
+preserve the shared `ApiError.status` and `body`, including validation field errors
+when returned by the backend. Authentication, network, and cancellation failures
+propagate without retrying mutations. DTO types describe the task-sheet contract;
+they do not validate responses at runtime.
+
 For production, either configure hosting to forward `/api/*` to the backend, or
 set `VITE_API_BASE_URL=https://your-backend.example.com/api/v1` **at build time**.
 An absolute backend URL requires backend CORS to allow the frontend origin.
