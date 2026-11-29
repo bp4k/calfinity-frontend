@@ -23,6 +23,8 @@ function errorMessage(error: unknown) {
     if (error.status === 403)
       return 'You no longer have access to this calendar.'
     if (error.status === 404) return 'This calendar is no longer available.'
+    if (error.status === 422)
+      return 'An event uses unsupported or invalid calendar dates. Please contact the calendar owner.'
     if (error.status === 503)
       return 'Event storage is not connected yet. Please try again later.'
   }

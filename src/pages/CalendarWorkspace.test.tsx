@@ -39,7 +39,13 @@ function mount() {
   )
   return { ...view, onLogin }
 }
-beforeEach(() => vi.stubGlobal('fetch', fetcher))
+beforeEach(() =>
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).includes('/occurrences?')
+      ? Promise.resolve(json([]))
+      : fetcher(input, init),
+  ),
+)
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()

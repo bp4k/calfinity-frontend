@@ -60,7 +60,8 @@ export function displayEvent(occurrence: Occurrence): DisplayEvent {
   if (
     !Number.isFinite(start.getTime()) ||
     !Number.isFinite(end.getTime()) ||
-    end <= start
+    end < start ||
+    (occurrence.allDay && end.getTime() === start.getTime())
   ) {
     throw new Error('The calendar returned an invalid occurrence date.')
   }

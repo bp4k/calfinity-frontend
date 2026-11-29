@@ -217,22 +217,11 @@ be implemented in subsequent PRs.
 
 ## Calendar display
 
-The app displays month, week, day, and 30-day agenda views with React Big Calendar.
-Select a calendar to load occurrences overlapping the visible range. Selecting an
-event opens its details. Timed events use the browser time zone. All-day Gregorian
-dates remain on their original dates, with exclusive end boundaries.
+The authenticated workspace displays the selected calendar with React Big Calendar
+month, week, day, and agenda views. The existing sign-in flow supplies the token.
+Navigation loads overlapping occurrences from GET /api/v1/calendars/{id}/occurrences.
+Timed events use the browser time zone; all-day dates retain their calendar date.
+Selecting an event opens its details. Requests are cancelled when selection changes.
 
-Until frontend login is integrated, enter a valid Keycloak access token on the
-connection screen. It stays in React memory and clears on disconnect or reload.
-The login owner can replace this screen and pass the token to `CalendarWorkspace`
-through its `accessToken` prop.
-
-The API client uses `VITE_API_BASE_URL` (default `/api/v1`). Display requests are
-`GET calendars` and `GET calendars/{calendarId}/occurrences?start=...&end=...`.
-Month queries include adjacent-month grid dates. Requests are cancelled when the
-selection or range changes to prevent stale results.
-
-The backend storage teammate must implement `EventOccurrenceSource` before real
-events can load. Until then, the endpoint returns 503 and the UI explains that
-storage is unavailable. Browser display checks use fixture responses. Production
-storage integration remains pending.
+The backend currently projects stored one-time Gregorian and Hijri events.
+Persisted recurrence and Malayalam conversion remain separate unfinished features.
