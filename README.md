@@ -20,7 +20,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed in the terminal. The starter page runs without the backend.
+Open the URL printed in the terminal. The sign-in page renders without the backend. Signing in requires the backend and Keycloak.
 Use npm and commit `package-lock.json` when dependencies change.
 
 ## Commands
@@ -30,7 +30,7 @@ Use npm and commit `package-lock.json` when dependencies change.
 | `npm run dev`          | Start the development server      |
 | `npm run build`        | Type-check and build into `dist/` |
 | `npm run preview`      | Preview the production build      |
-| `npm test`             | Run API client tests              |
+| `npm test`             | Run automated tests               |
 | `npm run lint`         | Run ESLint                        |
 | `npm run typecheck`    | Check TypeScript                  |
 | `npm run format`       | Format files with Prettier        |
@@ -42,7 +42,7 @@ Copy `.env.example` to `.env.local` for local configuration. The API client defa
 to `/api/v1`, matching the backend's versioned endpoints. During `npm run dev`,
 Vite forwards `/api` requests to `API_PROXY_TARGET` (default `http://localhost:8080`)
 without rewriting the path. The backend must be running for API calls to succeed.
-The placeholder page still makes no API requests.
+The app loads `/me` after authentication.
 
 Use the shared client for JSON requests:
 
@@ -70,21 +70,20 @@ Non-2xx responses throw `ApiError` with `status` and the parsed JSON or text `bo
 Network failures and aborts propagate to the caller. Successful non-JSON responses
 are rejected, which also catches a static host returning the SPA HTML for an API URL.
 Pass an access token per request; the client does not store tokens, perform login,
-refresh tokens, or retry requests. The Keycloak example variables are reserved for
-future authentication integration and are currently unused.
+refresh tokens, or retry requests. The Keycloak example variables are unused: authentication is owned by the backend.
 
 For production, either configure hosting to forward `/api/*` to the backend, or
 set `VITE_API_BASE_URL=https://your-backend.example.com/api/v1` **at build time**.
 An absolute backend URL requires backend CORS to allow the frontend origin.
 `npm start` serves static files only; the Vite development proxy does not run on
 Cloud Run or with `npm run preview`. Production proxying must also preserve backend
-login and OAuth callback routes when authentication integration is added.
+login and OAuth callback routes.
 
 Variables prefixed with `VITE_` are visible in the browser. Never put secrets in them.
 
 ## Source structure
 
-- `src/App.tsx`: Starter page
+- `src/App.tsx`: Login and profile loading
 - `src/main.tsx`: React entry point
 - `src/index.css`: Global styles
 - `src/app/`: Future app configuration and routing
@@ -123,6 +122,35 @@ not been confirmed. No deployment workflow is configured yet.
 
 ## Next work
 
-The initial scaffold contains a calendar placeholder. Authentication, the calendar UI,
+Login/callback handling and profile loading are implemented. The calendar UI,
 event management, sharing, recurrence, calendar conversion, and synchronization will
 be implemented in subsequent PRs.
+
+## Authentication setup
+
+The frontend uses the backend-owned OIDC flow, not a separate browser Keycloak client.
+Sign in navigates to `/api/v1/login?target=<frontend-origin>/auth/callback`.
+Set backend `VALID_REDIRECTS` to the exact callback URL (for example,
+`http://localhost:5173/auth/callback`, with no trailing slash). Set its `IDP_URI`,
+`IDP_CLIENT_ID`, and `IDP_CLIENT_SECRET`, and register the backend OAuth redirect
+URI in Keycloak as described in the backend README.
+
+The Vite development proxy forwards `/api`, `/oauth2/`, and `/login/oauth2/` to
+`API_PROXY_TARGET`. Use a stable frontend port (`npm run dev -- --port 5173 --strictPort`)
+so it matches the allow-list. On production hosting, serve `/auth/callback` through
+the SPA fallback. When using a same-origin backend proxy, forward all three backend
+route prefixes; with an absolute API URL, the OAuth flow remains on the backend origin.
+These are deployment requirements, not infrastructure configured by this PR.
+
+The current backend returns `access_token`, `token_type`, and `expires_in` in the
+callback query. Before rendering, the app removes that URL from history and accepts
+a callback only after login was initiated in the same tab. A no-referrer policy
+reduces URL disclosure. Credentials still reach the hosting server in the initial
+callback URL; configure request logs accordingly. A future backend code-exchange
+flow would avoid putting bearer tokens in callback URLs.
+
+The access token stays in memory for the current page only; reloading requires
+sign-in again. Only the pending-login marker is stored in sessionStorage. Profile
+loading uses `/api/v1/me` and shows loading and failure states. Session persistence,
+expiry handling, refresh, retry controls, sign-out, and an authenticated workspace
+shell are deferred to later PRs.

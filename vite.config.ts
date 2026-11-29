@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       proxy: {
-        '/api': {
+        '^/(api(?:/|$)|oauth2/|login/oauth2/)': {
           target: env.API_PROXY_TARGET || 'http://localhost:8080',
           changeOrigin: true,
         },

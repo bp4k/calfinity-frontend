@@ -3,7 +3,11 @@ import type { AddressInfo } from 'node:net'
 import { createServer } from 'vite'
 import { expect, it } from 'vitest'
 
-it('proxies versioned API paths, query strings, and bearer headers to the configured backend', async () => {
+it.each([
+  '/api/v1/me?check=1',
+  '/oauth2/authorization/common-idp',
+  '/login/oauth2/code/common-idp?code=test',
+])('proxies backend path %s and request headers', async (path) => {
   const backend = createHttpServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(
@@ -26,12 +30,12 @@ it('proxies versioned API paths, query strings, and bearer headers to the config
     })
     await vite.listen()
     const port = (vite.httpServer!.address() as AddressInfo).port
-    const response = await fetch(`http://127.0.0.1:${port}/api/v1/me?check=1`, {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
       headers: { Authorization: 'Bearer test-token' },
     })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
-      path: '/api/v1/me?check=1',
+      path,
       authorization: 'Bearer test-token',
     })
   } finally {
