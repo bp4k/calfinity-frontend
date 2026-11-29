@@ -104,7 +104,9 @@ Variables prefixed with `VITE_` are visible in the browser. Never put secrets in
 
 ## Source structure
 
-- `src/App.tsx`: Login and profile loading
+- `src/App.tsx`: Login, profile loading, and authenticated workspace entry
+- `src/pages/CalendarWorkspace.tsx`: Owned/shared calendars and calendar CRUD
+- `src/lib/api/calendars.ts`: Typed calendar API client
 - `src/main.tsx`: React entry point
 - `src/index.css`: Global styles
 - `src/app/`: Future app configuration and routing
@@ -143,9 +145,9 @@ not been confirmed. No deployment workflow is configured yet.
 
 ## Next work
 
-Login/callback handling and profile loading are implemented. The calendar UI,
-event management, sharing, recurrence, calendar conversion, and synchronization will
-be implemented in subsequent PRs.
+Login/callback handling, profile loading, and calendar management are implemented.
+Event management, calendar event views, membership management, recurrence, calendar
+conversion, and synchronization will be implemented in subsequent PRs.
 
 ## Authentication setup
 
@@ -172,6 +174,40 @@ flow would avoid putting bearer tokens in callback URLs.
 
 The access token stays in memory for the current page only; reloading requires
 sign-in again. Only the pending-login marker is stored in sessionStorage. Profile
-loading uses `/api/v1/me` and shows loading and failure states. Session persistence,
-expiry handling, refresh, retry controls, sign-out, and an authenticated workspace
-shell are deferred to later PRs.
+loading uses `/api/v1/me` and shows loading and failure states. Session persistence, proactive token expiry/refresh, profile retry controls, and
+sign-out are deferred to later PRs. The authenticated calendar workspace handles
+API 401 responses by requiring sign-in again.
+
+## Calendar workspace
+
+After profile loading succeeds, the workspace lists owned and shared calendars from
+`GET /api/v1/calendars`. You can select a calendar, create a personal or group calendar,
+and edit an owned calendar's name/color or delete it after confirmation. Deletion
+uses the backend's soft-delete endpoint. The UI permits one owned personal calendar
+and handles a server-side 409 if another request creates one first.
+
+The typed `createCalendarApi` wraps the shared API client with list/get/create/update/
+delete methods, a per-session bearer token, and optional abort signals. Names are
+trimmed and must contain 1–255 characters; colors use `#RRGGBB`. Update requests send
+both name and color. Mutation responses update the visible list; Refresh calendars
+reloads server state and retains the current selection when it still exists.
+
+Loading, empty, network failure, permission loss, deleted calendar, and duplicate
+personal-calendar states have recovery messages. A 401 blocks further workspace
+requests until sign-in. Mutations are not retried automatically. Requests are aborted
+on unmount and late responses are ignored. Cancel closes the current form without
+saving. Refresh discards an open form.
+
+Settings controls are owner-only, matching the project contract. The current backend
+also permits editors to update settings: enforcing owner-only updates on the server
+is a backend follow-up, and hiding controls is not an authorization boundary. Shared
+calendars show roles, but membership management is not part of this frontend change.
+Creating a group calendar does not invite members. Event scheduling and occurrence
+views remain unavailable until their backend APIs and frontend UI are implemented.
+
+For local integration, start the backend with PostgreSQL and Keycloak configured,
+set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.
+Verify creating a calendar, changing its name/color, refreshing, and confirming or
+canceling deletion. Use a second account with a seeded active membership to verify
+shared calendars and read-only settings. Component tests cover these flows with
+mocked HTTP responses; they do not establish live backend connectivity.

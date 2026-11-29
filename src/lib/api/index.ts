@@ -2,6 +2,14 @@ import { createApiClient } from './client'
 
 export { ApiError, createApiClient } from './client'
 export type { RequestOptions } from './client'
+export { createCalendarApi } from './calendars'
+export type {
+  Calendar,
+  CalendarRole,
+  CalendarType,
+  CreateCalendarRequest,
+  UpdateCalendarRequest,
+} from './calendars'
 export { createEventApi } from './events'
 export type {
   ApiErrorResponseDto,
