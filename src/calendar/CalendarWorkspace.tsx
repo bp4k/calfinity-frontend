@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react'
+import { Calendar, dateFnsLocalizer } from 'react-big-calendar'
+import type { View } from 'react-big-calendar'
+import { format, getDay, parse, startOfWeek } from 'date-fns'
+import { enUS } from 'date-fns/locale/en-US'
+import { api, ApiError } from '../lib/api'
+import { displayEvent, visibleRange } from './dates'
+import type { DisplayEvent, Occurrence } from './dates'
+import 'react-big-calendar/lib/css/react-big-calendar.css'
+
+const localizer = dateFnsLocalizer({
+  format,
+  parse,
+  startOfWeek,
+  getDay,
+  locales: { 'en-US': enUS },
+})
+
+function errorMessage(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401)
+      return 'Your session has expired. Connect again with a valid access token.'
+    if (error.status === 403)
+      return 'You no longer have access to this calendar.'
+    if (error.status === 404) return 'This calendar is no longer available.'
+    if (error.status === 503)
+      return 'Event storage is not connected yet. Please try again later.'
+  }
+  return 'Could not load the calendar. Please try again.'
+}
+
+export default function CalendarDisplay({
+  accessToken,
+  calendarId,
+  color,
+}: {
+  accessToken: string
+  calendarId: string
+  color: string
+}) {
+  const [date, setDate] = useState(new Date())
+  const [view, setView] = useState<View>('month')
+  const [events, setEvents] = useState<DisplayEvent[]>([])
+  const [selected, setSelected] = useState<DisplayEvent | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const range = visibleRange(date, view)
+
+  useEffect(() => {
+    if (!calendarId) return
+    const controller = new AbortController()
+    const query = new URLSearchParams({ start: range.start, end: range.end })
+    api
+      .request<Occurrence[]>(
+        `calendars/${encodeURIComponent(calendarId)}/occurrences?${query}`,
+        {
+          accessToken,
+          signal: controller.signal,
+        },
+      )
+      .then((result) => {
+        if (controller.signal.aborted) return
+        setEvents((result ?? []).map(displayEvent))
+        setError('')
+        setLoading(false)
+      })
+      .catch((reason) => {
+        if (controller.signal.aborted) return
+        setEvents([])
+        setError(errorMessage(reason))
+        setLoading(false)
+      })
+    return () => controller.abort()
+  }, [accessToken, calendarId, range.start, range.end, retry])
+
+  function beginLoad() {
+    setEvents([])
+    setSelected(null)
+    setError('')
+    setLoading(Boolean(calendarId))
+  }
+
+  return (
+    <div className="calendar-display">
+      <div className="calendar-status" aria-live="polite">
+        {loading && <span>Loading calendar…</span>}
+        {error && (
+          <span role="alert">
+            {error}{' '}
+            <button
+              onClick={() => {
+                beginLoad()
+                setRetry(retry + 1)
+              }}
+            >
+              Retry
+            </button>
+          </span>
+        )}
+
+        {!loading && !error && calendarId && !events.length && (
+          <span>No events in this range.</span>
+        )}
+      </div>
+      <section
+        aria-label="Calendar view"
+        aria-busy={loading}
+        className="calendar-container"
+      >
+        <Calendar<DisplayEvent>
+          localizer={localizer}
+          culture="en-US"
+          events={events}
+          date={date}
+          view={view}
+          views={['month', 'week', 'day', 'agenda']}
+          length={30}
+          onNavigate={(next) => {
+            const nextRange = visibleRange(next, view)
+            if (nextRange.start !== range.start || nextRange.end !== range.end)
+              beginLoad()
+            setDate(next)
+          }}
+          onView={(next) => {
+            if (next !== view) beginLoad()
+            setView(next)
+          }}
+          onSelectEvent={setSelected}
+          startAccessor="start"
+          endAccessor="end"
+          eventPropGetter={() => ({
+            style: {
+              backgroundColor: color,
+            },
+          })}
+        />
+      </section>
+      {selected && (
+        <aside className="event-details" aria-label="Event details">
+          <button className="close-details" onClick={() => setSelected(null)}>
+            Close
+          </button>
+          <h2>{selected.title}</h2>
+          <p>
+            {selected.allDay
+              ? `${format(selected.start, 'PP')} · All day`
+              : `${format(selected.start, 'PPp')} – ${format(selected.end, 'PPp')}`}
+          </p>
+          {selected.location && <p>{selected.location}</p>}
+          {selected.description && <p>{selected.description}</p>}
+        </aside>
+      )}
+    </div>
+  )
+}

@@ -1,3 +1,4 @@
+import CalendarDisplay from '../calendar/CalendarWorkspace'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
@@ -410,14 +411,14 @@ export default function CalendarWorkspace({
                     Your role:{' '}
                     <strong>{selected.currentUserRole.toLowerCase()}</strong>
                   </p>
-                  <div className="upcoming">
-                    <span aria-hidden="true">▦</span>
-                    <h4>A place for your plans</h4>
-                    <p>
-                      Event scheduling and calendar views are coming in a future
-                      update.
-                    </p>
-                  </div>
+                  {!expired && !unavailable && (
+                    <CalendarDisplay
+                      key={selected.id}
+                      accessToken={accessToken}
+                      calendarId={selected.id}
+                      color={selected.color}
+                    />
+                  )}
                   {selected.currentUserRole === 'OWNER' ? (
                     confirmDelete ? (
                       <section

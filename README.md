@@ -211,3 +211,28 @@ Verify creating a calendar, changing its name/color, refreshing, and confirming 
 canceling deletion. Use a second account with a seeded active membership to verify
 shared calendars and read-only settings. Component tests cover these flows with
 mocked HTTP responses; they do not establish live backend connectivity.
+The initial scaffold contains a calendar placeholder. Authentication, the calendar UI,
+event management, sharing, recurrence, calendar conversion, and synchronization will
+be implemented in subsequent PRs.
+
+## Calendar display
+
+The app displays month, week, day, and 30-day agenda views with React Big Calendar.
+Select a calendar to load occurrences overlapping the visible range. Selecting an
+event opens its details. Timed events use the browser time zone. All-day Gregorian
+dates remain on their original dates, with exclusive end boundaries.
+
+Until frontend login is integrated, enter a valid Keycloak access token on the
+connection screen. It stays in React memory and clears on disconnect or reload.
+The login owner can replace this screen and pass the token to `CalendarWorkspace`
+through its `accessToken` prop.
+
+The API client uses `VITE_API_BASE_URL` (default `/api/v1`). Display requests are
+`GET calendars` and `GET calendars/{calendarId}/occurrences?start=...&end=...`.
+Month queries include adjacent-month grid dates. Requests are cancelled when the
+selection or range changes to prevent stale results.
+
+The backend storage teammate must implement `EventOccurrenceSource` before real
+events can load. Until then, the endpoint returns 503 and the UI explains that
+storage is unavailable. Browser display checks use fixture responses. Production
+storage integration remains pending.
