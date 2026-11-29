@@ -39,9 +39,11 @@ it('rejects unsolicited callbacks', () => {
 })
 it('handles unavailable storage and still removes credentials from the URL', () => {
   callback()
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-    throw new Error('Blocked')
-  })
+  vi.spyOn(Object.getPrototypeOf(sessionStorage), 'getItem').mockImplementation(
+    () => {
+      throw new Error('Blocked')
+    },
+  )
   expect(readLoginCallback().accessToken).toBeNull()
   expect(location.search).toBe('')
 })

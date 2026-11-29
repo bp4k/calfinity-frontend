@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { beginLogin, getProfile } from './lib/auth'
+vi.mock('./pages/CalendarWorkspace', () => ({
+  default: () => <div>Calendar workspace</div>,
+}))
 vi.mock('./lib/auth', () => ({ beginLogin: vi.fn(), getProfile: vi.fn() }))
 afterEach(() => {
   cleanup()
@@ -14,13 +17,16 @@ const profile = {
   last_name: 'Lee',
   email: 'alex@example.com',
 }
-it('starts login from the existing placeholder page', async () => {
+it('starts login from the welcome page', async () => {
   render(<App initialAuth={{ accessToken: null, message: '' }} />)
   await userEvent.click(
     screen.getByRole('button', { name: 'Sign in to Calfinity' }),
   )
   expect(beginLogin).toHaveBeenCalledOnce()
-  expect(screen.getByText('Calendar view coming soon.')).toBeTruthy()
+  expect(
+    screen.getByText('Sign in to manage your personal and shared calendars.'),
+  ).toBeTruthy()
+  expect(screen.queryByText('Calendar workspace')).toBeNull()
 })
 it('loads the profile using callback credentials', async () => {
   vi.mocked(getProfile).mockResolvedValue(profile)
@@ -28,6 +34,7 @@ it('loads the profile using callback credentials', async () => {
   expect(screen.getByRole('status').textContent).toBe('Loading your profile…')
   expect(await screen.findByText('Signed in as Alex.')).toBeTruthy()
   expect(screen.getByText('alex@example.com')).toBeTruthy()
+  expect(screen.getByText('Calendar workspace')).toBeTruthy()
   expect(getProfile).toHaveBeenCalledWith('test', expect.any(AbortSignal))
 })
 it('shows profile failures and lets the user start login again', async () => {

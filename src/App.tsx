@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CalendarWorkspace from './pages/CalendarWorkspace'
 import { beginLogin, getProfile } from './lib/auth'
 import type { LoginResult, Profile } from './lib/auth'
 
@@ -32,8 +33,12 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
 
   return (
     <main>
-      <h1>Calfinity</h1>
-      <p>Your calendars, connected.</p>
+      <header className="brand">
+        <h1>
+          Calfinity<span>.</span>
+        </h1>
+        <p>Your calendars, connected.</p>
+      </header>
       <section aria-label="Account">
         {message && <p role="alert">{message}</p>}
         {!initialAuth.accessToken ? (
@@ -52,10 +57,21 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
         )}
         {profileError && <button onClick={login}>Sign in to Calfinity</button>}
       </section>
-      <section aria-label="Calendar">
-        <h2>Calendar</h2>
-        <p>Calendar view coming soon.</p>
-      </section>
+      {initialAuth.accessToken && profile && !profileError ? (
+        <CalendarWorkspace
+          key={initialAuth.accessToken}
+          accessToken={initialAuth.accessToken}
+          onLogin={login}
+        />
+      ) : !initialAuth.accessToken ? (
+        <section className="welcome" aria-label="Welcome">
+          <h2>
+            A little more organized.
+            <br />A lot more connected.
+          </h2>
+          <p>Sign in to manage your personal and shared calendars.</p>
+        </section>
+      ) : null}
     </main>
   )
 }
