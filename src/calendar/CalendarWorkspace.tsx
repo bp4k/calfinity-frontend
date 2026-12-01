@@ -42,11 +42,13 @@ export default function CalendarDisplay({
   accessToken,
   calendarId,
   color,
+  refreshKey = 0,
   onLogin,
 }: {
   accessToken: string
   calendarId: string
   color: string
+  refreshKey?: number
   onLogin: () => void
 }) {
   const [date, setDate] = useState(new Date())
@@ -86,7 +88,7 @@ export default function CalendarDisplay({
         setLoading(false)
       })
     return () => controller.abort()
-  }, [accessToken, calendarId, range.start, range.end, retry])
+  }, [accessToken, calendarId, range.start, range.end, retry, refreshKey])
 
   function beginLoad() {
     setEvents([])

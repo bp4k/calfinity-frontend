@@ -1,0 +1,77 @@
+import { expect, it } from 'vitest'
+import { eventRequest } from './event-form'
+import type { EventDraft } from './event-form'
+
+const draft: EventDraft = {
+  title: '  Meeting  ',
+  description: '',
+  location: ' Library ',
+  allDay: false,
+  startDate: '2026-11-30',
+  startTime: '09:00',
+  endDate: '2026-11-30',
+  endTime: '10:00',
+  timeZone: 'America/New_York',
+}
+
+it('builds source-calendar fields without converting wall-clock time to UTC', () => {
+  const { request, errors } = eventRequest(draft, 'calendar-1')
+  expect(errors).toEqual({})
+  expect(request).toEqual({
+    calendarId: 'calendar-1',
+    title: 'Meeting',
+    description: undefined,
+    location: 'Library',
+    allDay: false,
+    sourceSystem: 'GREGORIAN',
+    timeZone: 'America/New_York',
+    sourceStart: { year: 2026, month: 11, day: 30, time: '09:00:00' },
+    sourceEnd: { year: 2026, month: 11, day: 30, time: '10:00:00' },
+  })
+})
+
+it('omits clock times and time zone for all-day dates and supports an absent end', () => {
+  const { request, errors } = eventRequest(
+    { ...draft, allDay: true, endDate: '' },
+    'one',
+  )
+  expect(errors).toEqual({})
+  expect(request.sourceStart).toEqual({ year: 2026, month: 11, day: 30 })
+  expect(request.sourceEnd).toBeUndefined()
+  expect(request.timeZone).toBeUndefined()
+})
+
+it.each([
+  [{ title: ' ' }, 'title'],
+  [{ startDate: '2026-02-30' }, 'sourceStart'],
+  [{ startDate: '0000-01-01' }, 'sourceStart'],
+  [{ startTime: '25:00' }, 'sourceStart'],
+  [{ endDate: '2026-11-29' }, 'sourceEnd'],
+  [{ endTime: '09:00' }, 'sourceEnd'],
+  [{ endTime: '' }, 'sourceEnd'],
+  [{ timeZone: 'Invalid/Zone' }, 'timeZone'],
+  [{ timeZone: '' }, 'timeZone'],
+  [{ allDay: true }, 'sourceEnd'],
+])('rejects invalid event input %s', (change, field) => {
+  expect(
+    eventRequest({ ...draft, ...change }, 'one').errors[field as string],
+  ).toBeTruthy()
+})
+
+it('accepts leap dates, events across midnight, and timed events with no end', () => {
+  expect(
+    eventRequest(
+      { ...draft, startDate: '2028-02-29', endDate: '2028-03-01' },
+      'one',
+    ).errors,
+  ).toEqual({})
+  expect(
+    eventRequest(
+      { ...draft, startTime: '23:00', endDate: '2026-12-01', endTime: '01:00' },
+      'one',
+    ).errors,
+  ).toEqual({})
+  expect(
+    eventRequest({ ...draft, endDate: '', endTime: '' }, 'one').errors,
+  ).toEqual({})
+})

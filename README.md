@@ -81,9 +81,9 @@ called for every request so refreshed tokens are used without storing them here.
 The client uses `VITE_API_BASE_URL` through the shared `api` instance.
 
 Event paths are relative to that base: `calendars/{calendarId}/events` for event
-definitions, and `events` / `events/{eventId}` for mutations. The event endpoints
-will be added in subsequent backend PRs; this client does not make the placeholder
-page interactive. Updates include the event's `version` for concurrency checks.
+definitions, and `events` / `events/{eventId}` for mutations. The create editor
+requires the paired backend create/read event endpoints. Update/delete endpoints
+remain separate work. Updates include the event's `version` for concurrency checks.
 Source dates remain calendar-system fields, including date-only all-day values;
 the client does not convert them to JavaScript dates or expand recurrence.
 
@@ -204,8 +204,24 @@ saving. Refresh discards an open form.
 Settings controls are owner-only, matching the project contract. The current backend
 deliberately permits editors to update settings; the frontend keeps its existing
 owner-only settings controls. Hiding controls is not an authorization boundary.
-Creating a group calendar does not automatically invite members. Event mutation
-endpoints remain unavailable; the calendar view loads existing occurrences.
+Creating a group calendar does not automatically invite members. Owners and active
+editors can use **New event** in the selected calendar to create one-time Gregorian
+events. Viewers have no creation controls. After a successful save, the visible
+occurrence range reloads without resetting the current calendar date or view.
+
+The event editor supports a title, description, location, timed or all-day dates,
+and an explicit time zone for timed events. All-day end dates are exclusive;
+clearing the end date creates a one-day event. For timed events, both end fields
+can be left blank. Dates stay in their source calendar fields rather than being
+converted to UTC in the browser. The backend validates daylight-saving gaps and
+ambiguous times and returns field errors for display beside the relevant inputs.
+
+Saving disables duplicate submissions. Failed saves preserve entered values;
+permission errors require a calendar refresh and expired sessions require sign-in.
+While the editor is open, calendar switching and settings are disabled to preserve
+the draft. Cancel asks before discarding changes, and browser navigation warns
+about an unsaved draft. Recurrence, non-Gregorian creation, editing, and deletion
+are not part of this create-event editor.
 
 For local integration, start the backend with PostgreSQL and Keycloak configured,
 set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.
