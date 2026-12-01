@@ -472,6 +472,7 @@ export default function CalendarWorkspace({
                       calendarId={selected.id}
                       color={selected.color}
                       refreshKey={eventRevision}
+                      onLogin={onLogin}
                     />
                   )}
                   {selected.currentUserRole !== 'VIEWER' &&

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar'
 import type { View } from 'react-big-calendar'
-import { format, getDay, parse, startOfWeek } from 'date-fns'
+import {
+  format,
+  getDay,
+  parse,
+  startOfWeek,
+  subDays,
+  isSameDay,
+} from 'date-fns'
 import { enUS } from 'date-fns/locale/en-US'
 import { api, ApiError } from '../lib/api'
 import { displayEvent, visibleRange } from './dates'
@@ -19,7 +26,7 @@ const localizer = dateFnsLocalizer({
 function errorMessage(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 401)
-      return 'Your session has expired. Connect again with a valid access token.'
+      return 'Your session has expired. Sign in again to continue.'
     if (error.status === 403)
       return 'You no longer have access to this calendar.'
     if (error.status === 404) return 'This calendar is no longer available.'
@@ -36,11 +43,13 @@ export default function CalendarDisplay({
   calendarId,
   color,
   refreshKey = 0,
+  onLogin,
 }: {
   accessToken: string
   calendarId: string
   color: string
   refreshKey?: number
+  onLogin: () => void
 }) {
   const [date, setDate] = useState(new Date())
   const [view, setView] = useState<View>('month')
@@ -48,6 +57,7 @@ export default function CalendarDisplay({
   const [selected, setSelected] = useState<DisplayEvent | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [expired, setExpired] = useState(false)
   const [retry, setRetry] = useState(0)
   const range = visibleRange(date, view)
 
@@ -67,12 +77,14 @@ export default function CalendarDisplay({
         if (controller.signal.aborted) return
         setEvents((result ?? []).map(displayEvent))
         setError('')
+        setExpired(false)
         setLoading(false)
       })
       .catch((reason) => {
         if (controller.signal.aborted) return
         setEvents([])
         setError(errorMessage(reason))
+        setExpired(reason instanceof ApiError && reason.status === 401)
         setLoading(false)
       })
     return () => controller.abort()
@@ -94,11 +106,15 @@ export default function CalendarDisplay({
             {error}{' '}
             <button
               onClick={() => {
+                if (expired) {
+                  onLogin()
+                  return
+                }
                 beginLoad()
                 setRetry(retry + 1)
               }}
             >
-              Retry
+              {expired ? 'Sign in again' : 'Retry'}
             </button>
           </span>
         )}
@@ -148,7 +164,7 @@ export default function CalendarDisplay({
           <h2>{selected.title}</h2>
           <p>
             {selected.allDay
-              ? `${format(selected.start, 'PP')} · All day`
+              ? `${format(selected.start, 'PP')}${isSameDay(selected.start, subDays(selected.end, 1)) ? '' : ` – ${format(subDays(selected.end, 1), 'PP')}`} · All day`
               : `${format(selected.start, 'PPp')} – ${format(selected.end, 'PPp')}`}
           </p>
           {selected.location && <p>{selected.location}</p>}
