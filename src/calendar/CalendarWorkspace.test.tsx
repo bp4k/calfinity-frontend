@@ -83,3 +83,90 @@ it('ignores an obsolete response after navigating to another month', async () =>
   const firstOptions = fetcher.mock.calls[0][1]
   expect(firstOptions.signal.aborted).toBe(true)
 })
+
+it('exports exactly the loaded occurrence range, including an empty calendar', async () => {
+  const ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n'
+  fetcher
+    .mockResolvedValueOnce(json([]))
+    .mockResolvedValueOnce(
+      new Response(ics, { headers: { 'Content-Type': 'text/calendar' } }),
+    )
+  const createUrl = vi.fn().mockReturnValue('blob:export')
+  const originalCreate = URL.createObjectURL,
+    originalRevoke = URL.revokeObjectURL
+  URL.createObjectURL = createUrl
+  URL.revokeObjectURL = vi.fn()
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(() => {})
+  try {
+    mount()
+    await screen.findByText('No events in this range.')
+    fireEvent.click(screen.getByRole('button', { name: 'Export .ics' }))
+    await screen.findByText(/Download requested/)
+    const occurrenceUrl = new URL(fetcher.mock.calls[0][0], 'http://localhost')
+    const exportUrl = new URL(fetcher.mock.calls[1][0], 'http://localhost')
+    expect(exportUrl.pathname).toBe('/api/v1/calendars/calendar/calendar.ics')
+    expect(exportUrl.search).toBe(occurrenceUrl.search)
+    expect(fetcher.mock.calls[1][1].headers.get('Authorization')).toBe(
+      'Bearer token',
+    )
+    expect(click).toHaveBeenCalledOnce()
+  } finally {
+    URL.createObjectURL = originalCreate
+    URL.revokeObjectURL = originalRevoke
+    click.mockRestore()
+  }
+})
+
+it('cancels export on range navigation and never downloads an obsolete file', async () => {
+  let finishExport!: (response: Response) => void
+  fetcher
+    .mockResolvedValueOnce(json([]))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishExport = resolve
+        }),
+    )
+    .mockResolvedValueOnce(json([]))
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(() => {})
+  try {
+    mount()
+    await screen.findByText('No events in this range.')
+    fireEvent.click(screen.getByRole('button', { name: 'Export .ics' }))
+    const signal = fetcher.mock.calls[1][1].signal as AbortSignal
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(signal.aborted).toBe(true)
+    await screen.findByText('No events in this range.')
+    await act(async () =>
+      finishExport(
+        new Response('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', {
+          headers: { 'Content-Type': 'text/calendar' },
+        }),
+      ),
+    )
+    expect(click).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Download requested/)).toBeNull()
+    expect(
+      (screen.getByRole('button', { name: 'Export .ics' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false)
+  } finally {
+    click.mockRestore()
+  }
+})
+
+it('passes export session expiry through the existing calendar sign-in callback', async () => {
+  fetcher.mockResolvedValueOnce(json([])).mockResolvedValueOnce(json({}, 401))
+  mount()
+  await screen.findByText('No events in this range.')
+  fireEvent.click(screen.getByRole('button', { name: 'Export .ics' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Sign in to export' }),
+  )
+  expect(onLogin).toHaveBeenCalledOnce()
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})

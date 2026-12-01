@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CalendarExport from '../components/CalendarExport'
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar'
 import type { View } from 'react-big-calendar'
 import {
@@ -159,6 +160,14 @@ export default function CalendarDisplay({
           })}
         />
       </section>
+      <CalendarExport
+        key={`${calendarId}:${range.start}:${range.end}:${refreshKey}`}
+        accessToken={accessToken}
+        calendarId={calendarId}
+        range={range}
+        disabled={loading || !!error || !calendarId || expired}
+        onLogin={onLogin}
+      />
       {selected && (
         <aside className="event-details" aria-label="Event details">
           <button className="close-details" onClick={() => setSelected(null)}>

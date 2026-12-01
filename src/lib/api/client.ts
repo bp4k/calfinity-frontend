@@ -29,61 +29,85 @@ export function createApiClient(baseUrl = '/api/v1') {
     )
   }
 
+  async function read(path: string, options: RequestOptions = {}) {
+    // Keep requests on the configured API origin and under its base path.
+    if (/^[a-z][a-z\d+.-]*:/i.test(path) || path.startsWith('//')) {
+      throw new Error('API request path must be relative to the API base')
+    }
+    const relativePath = path.replace(/^\//, '')
+    const pathname = relativePath.split(/[?#]/, 1)[0]
+    if (
+      pathname.split('/').some((segment) => {
+        const decoded = decodeURIComponent(segment)
+        return decoded === '.' || decoded === '..' || /[\\/]/.test(decoded)
+      }) ||
+      /[\\\s]/.test(path)
+    ) {
+      throw new Error(
+        'API request path must not contain traversal or whitespace',
+      )
+    }
+
+    const { json, accessToken, headers: initialHeaders, ...init } = options
+    const headers = new Headers(initialHeaders)
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json')
+    if (json !== undefined) headers.set('Content-Type', 'application/json')
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+
+    const response = await fetch(`${base}/${relativePath}`, {
+      ...init,
+      headers,
+      body: json === undefined ? undefined : JSON.stringify(json),
+    })
+    const text = await response.text()
+    let body: unknown = text || undefined
+    const contentType = response.headers
+      .get('Content-Type')
+      ?.split(';', 1)[0]
+      .trim()
+      .toLowerCase()
+    const isJson =
+      contentType === 'application/json' || contentType?.endsWith('+json')
+    if (text && isJson) {
+      try {
+        body = JSON.parse(text)
+      } catch (error) {
+        if (response.ok) throw error
+        // Preserve malformed error responses for callers without hiding HTTP status.
+      }
+    }
+    if (!response.ok)
+      throw new ApiError(response.status, response.statusText, body)
+    return { body, text, contentType, isJson }
+  }
+
   return {
     async request<T = unknown>(
       path: string,
       options: RequestOptions = {},
     ): Promise<T | undefined> {
-      // Keep requests on the configured API origin and under its base path.
-      if (/^[a-z][a-z\d+.-]*:/i.test(path) || path.startsWith('//')) {
-        throw new Error('API request path must be relative to the API base')
-      }
-      const relativePath = path.replace(/^\//, '')
-      const pathname = relativePath.split(/[?#]/, 1)[0]
+      const result = await read(path, options)
+      if (result.text && !result.isJson)
+        throw new Error('Expected a JSON API response')
+      return result.body as T | undefined
+    },
+    /** Download typed text without relaxing JSON response checks for other requests. */
+    async requestText(
+      path: string,
+      expectedContentType: string,
+      options: RequestOptions = {},
+    ): Promise<string> {
+      const headers = new Headers(options.headers)
+      headers.set('Accept', expectedContentType)
+      const result = await read(path, { ...options, headers })
       if (
-        pathname.split('/').some((segment) => {
-          const decoded = decodeURIComponent(segment)
-          return decoded === '.' || decoded === '..' || /[\\/]/.test(decoded)
-        }) ||
-        /[\\\s]/.test(path)
-      ) {
+        result.contentType !== expectedContentType.toLowerCase() ||
+        !result.text
+      )
         throw new Error(
-          'API request path must not contain traversal or whitespace',
+          `Expected a nonempty ${expectedContentType} API response`,
         )
-      }
-
-      const { json, accessToken, headers: initialHeaders, ...init } = options
-      const headers = new Headers(initialHeaders)
-      if (!headers.has('Accept')) headers.set('Accept', 'application/json')
-      if (json !== undefined) headers.set('Content-Type', 'application/json')
-      if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-
-      const response = await fetch(`${base}/${relativePath}`, {
-        ...init,
-        headers,
-        body: json === undefined ? undefined : JSON.stringify(json),
-      })
-      const text = await response.text()
-      let body: unknown = text || undefined
-      const contentType = response.headers
-        .get('Content-Type')
-        ?.split(';', 1)[0]
-        .trim()
-        .toLowerCase()
-      const isJson =
-        contentType === 'application/json' || contentType?.endsWith('+json')
-      if (text && isJson) {
-        try {
-          body = JSON.parse(text)
-        } catch (error) {
-          if (response.ok) throw error
-          // Preserve malformed error responses for callers without hiding HTTP status.
-        }
-      }
-      if (!response.ok)
-        throw new ApiError(response.status, response.statusText, body)
-      if (text && !isJson) throw new Error('Expected a JSON API response')
-      return body as T | undefined
+      return result.text
     },
   }
 }

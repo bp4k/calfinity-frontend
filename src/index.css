@@ -460,3 +460,51 @@ select {
     max-width: 100%;
   }
 }
+
+.calendar-export {
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px solid #dce3d8;
+  border-radius: 12px;
+  background: #fafbf8;
+}
+.export-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.export-header h4 {
+  font-size: 17px;
+  margin: 0;
+}
+.calendar-export p {
+  font-size: 13px;
+  color: #657568;
+  line-height: 1.6;
+}
+.export-header p {
+  margin: 8px 0 14px;
+}
+.export-header button {
+  flex-shrink: 0;
+}
+.calendar-export summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.calendar-export .error {
+  margin: 16px 0 0;
+}
+.calendar-export .error p {
+  color: #963838;
+}
+@media (max-width: 700px) {
+  .export-header {
+    flex-direction: column;
+    gap: 0;
+  }
+  .export-header button {
+    margin-bottom: 14px;
+  }
+}
