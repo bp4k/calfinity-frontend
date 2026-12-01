@@ -1,5 +1,6 @@
 import CalendarDisplay from '../calendar/CalendarWorkspace'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import SharingPanel from '../components/SharingPanel'
 import type { FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
 import { createCalendarApi } from '../lib/api/calendars'
@@ -51,6 +52,14 @@ export default function CalendarWorkspace({
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [sessionExpired, setSessionExpired] = useState(false)
+  const [sharingOpen, setSharingOpen] = useState(false)
+  const handleSessionExpired = useCallback(() => {
+    setSessionExpired(true)
+    setActionError({
+      status: 401,
+      message: 'Your session has expired. Sign in again to continue.',
+    })
+  }, [])
   const mutation = useRef<AbortController | null>(null)
   const formHeading = useRef<HTMLHeadingElement>(null)
   const selected = calendars.find((calendar) => calendar.id === selectedId)
@@ -94,6 +103,7 @@ export default function CalendarWorkspace({
 
   function refresh() {
     setLoading(true)
+    setSharingOpen(false)
     setLoadError(null)
     setActionError(null)
     setEditor(null)
@@ -103,6 +113,7 @@ export default function CalendarWorkspace({
   }
   function openEditor(mode: 'create' | 'edit') {
     setEditor(mode)
+    setSharingOpen(false)
     setConfirmDelete(false)
     setActionError(null)
     setNotice('')
@@ -147,6 +158,7 @@ export default function CalendarWorkspace({
         calendar,
       ])
       setSelectedId(calendar.id)
+      setSharingOpen(false)
       setNotice(editor === 'edit' ? 'Calendar updated.' : 'Calendar created.')
       setEditor(null)
     } catch (error) {
@@ -268,6 +280,7 @@ export default function CalendarWorkspace({
                         aria-pressed={calendar.id === selectedId}
                         onClick={() => {
                           setSelectedId(calendar.id)
+                          setSharingOpen(false)
                           setEditor(null)
                           setConfirmDelete(false)
                           setActionError((previous) =>
@@ -419,6 +432,32 @@ export default function CalendarWorkspace({
                       color={selected.color}
                     />
                   )}
+                  {selected.currentUserRole !== 'VIEWER' &&
+                    !expired &&
+                    !unavailable && (
+                      <div className="sharing-controls">
+                        <button
+                          aria-expanded={sharingOpen}
+                          onClick={() => setSharingOpen((value) => !value)}
+                        >
+                          {sharingOpen
+                            ? 'Close sharing'
+                            : selected.currentUserRole === 'OWNER'
+                              ? 'Manage sharing'
+                              : 'View members'}
+                        </button>
+                        {sharingOpen && (
+                          <SharingPanel
+                            key={selected.id}
+                            accessToken={accessToken}
+                            calendarId={selected.id}
+                            role={selected.currentUserRole}
+                            onSessionExpired={handleSessionExpired}
+                            onRefreshCalendars={refresh}
+                          />
+                        )}
+                      </div>
+                    )}
                   {selected.currentUserRole === 'OWNER' ? (
                     confirmDelete ? (
                       <section

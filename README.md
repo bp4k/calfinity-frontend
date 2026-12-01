@@ -107,6 +107,8 @@ Variables prefixed with `VITE_` are visible in the browser. Never put secrets in
 - `src/App.tsx`: Login, profile loading, and authenticated workspace entry
 - `src/pages/CalendarWorkspace.tsx`: Owned/shared calendars and calendar CRUD
 - `src/lib/api/calendars.ts`: Typed calendar API client
+- `src/components/SharingPanel.tsx`: Member list, invitations, role changes, and removal
+- `src/lib/api/sharing.ts`: Typed backend sharing client
 - `src/main.tsx`: React entry point
 - `src/index.css`: Global styles
 - `src/app/`: Future app configuration and routing
@@ -146,8 +148,9 @@ not been confirmed. No deployment workflow is configured yet.
 ## Next work
 
 Login/callback handling, profile loading, and calendar management are implemented.
-Event management, calendar event views, membership management, recurrence, calendar
-conversion, and synchronization will be implemented in subsequent PRs.
+Calendar views and owner-managed membership controls are also implemented. Event
+management, invitation acceptance, recurrence, calendar conversion, and
+synchronization remain follow-up work.
 
 ## Authentication setup
 
@@ -199,11 +202,10 @@ on unmount and late responses are ignored. Cancel closes the current form withou
 saving. Refresh discards an open form.
 
 Settings controls are owner-only, matching the project contract. The current backend
-also permits editors to update settings: enforcing owner-only updates on the server
-is a backend follow-up, and hiding controls is not an authorization boundary. Shared
-calendars show roles, but membership management is not part of this frontend change.
-Creating a group calendar does not invite members. Event scheduling and occurrence
-views remain unavailable until their backend APIs and frontend UI are implemented.
+deliberately permits editors to update settings; the frontend keeps its existing
+owner-only settings controls. Hiding controls is not an authorization boundary.
+Creating a group calendar does not automatically invite members. Event mutation
+endpoints remain unavailable; the calendar view loads existing occurrences.
 
 For local integration, start the backend with PostgreSQL and Keycloak configured,
 set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.
@@ -225,3 +227,41 @@ Selecting an event opens its details. Requests are cancelled when selection chan
 
 The backend currently projects stored one-time Gregorian and Hijri events.
 Persisted recurrence and Malayalam conversion remain separate unfinished features.
+
+## Calendar sharing
+
+Select an owned calendar and choose **Manage sharing**. Owners can list members,
+invite a known user by email as Editor or Viewer, change either role (including on
+a pending invitation), and remove a member or revoke an invitation after confirmation.
+Editors see **View members** with a read-only list. Viewers do not request member
+lists, because the backend does not permit it. The owner has no role-change or
+removal controls. Self-service leaving is deferred.
+
+The sharing client calls `/api/v1/calendars/{calendarId}/members` using GET/POST
+and `.../members/{userId}` using PUT/DELETE. The response is exactly
+`{ userId, role, status, joinedAt }`; member IDs are user IDs, and statuses are
+`ACTIVE` or `PENDING`. Names and member emails are not returned, so the list labels
+user IDs explicitly rather than inventing names. Invited emails must belong to a
+user who has already made an authenticated request to the backend. No email
+delivery is implied by creating an invitation.
+
+**Pending invitations do not grant access.** The backend has no invitation
+acceptance endpoint yet, so this frontend does not offer acceptance or an invitation
+inbox. This is a dependency for a complete end-to-end sharing flow. The UI can
+create, modify, and revoke pending invitations in the meantime.
+
+Member loading is lazy, with explicit reload/retry. A 401 uses workspace sign-in
+recovery. Permission loss or a missing member/calendar blocks further actions until
+calendar refresh. Invite 404 errors can mean either unknown email or missing calendar,
+so the message explains both without pretending to distinguish them. Errors preserve
+invite input, and mutations are never retried automatically. Switching calendars or
+closing sharing aborts requests and ignores late responses; an already-committed
+server mutation may still persist and will be visible on the next member load.
+
+To verify with a backend, sign in with two accounts once so both are known users.
+As the owner, invite the other email, verify Pending, change its role, and confirm
+or cancel revocation. Pending users should not see the calendar. To verify active
+member/editor behavior before acceptance exists, use a seeded active membership.
+Also verify unknown email (404), duplicate invite (409), permission loss (403), and
+expired authentication (401). Automated tests mock these HTTP responses; they do
+not establish live backend connectivity.
