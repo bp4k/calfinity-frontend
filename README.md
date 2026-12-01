@@ -82,8 +82,8 @@ The client uses `VITE_API_BASE_URL` through the shared `api` instance.
 
 Event paths are relative to that base: `calendars/{calendarId}/events` for event
 definitions, and `events` / `events/{eventId}` for mutations. The editor
-requires the paired backend create/read/update event endpoints. Deletion
-remains separate work. Updates include the event's `version` for concurrency checks.
+requires the paired backend create/read/update/delete event endpoints.
+Updates include the event's `version` for concurrency checks.
 Source dates remain calendar-system fields, including date-only all-day values;
 the client does not convert them to JavaScript dates or expand recurrence.
 
@@ -226,7 +226,13 @@ about an unsaved draft. Owners and editors can select an event and choose **Edit
 event** to load its stored source fields and version into the same form. Saving
 updates the existing event in its current calendar. A 409 conflict preserves the
 draft and blocks another save; cancel and reopen to load the latest version.
-Recurrence, non-Gregorian event editing/creation, and deletion remain separate work.
+Owners and editors can also select an event and choose **Delete event**, then
+**Confirm delete event**. Successful deletion closes the details and reloads the
+same occurrence range; failures do not show success. **Keep event** cancels the
+confirmation. Viewers have no delete controls. The workspace tests cover test-plan
+BB-06 (delete then reload), confirmation, failed requests, and permissions using
+mocked HTTP responses. Recurrence and non-Gregorian event editing/creation remain
+separate work.
 
 For local integration, start the backend with PostgreSQL and Keycloak configured,
 set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.
