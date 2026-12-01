@@ -1,6 +1,7 @@
 import CalendarDisplay from '../calendar/CalendarWorkspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
+import EventEditor from '../components/EventEditor'
 import type { FormEvent } from 'react'
 import { api, ApiError } from '../lib/api'
 import { createCalendarApi } from '../lib/api/calendars'
@@ -53,6 +54,8 @@ export default function CalendarWorkspace({
   const [notice, setNotice] = useState('')
   const [sessionExpired, setSessionExpired] = useState(false)
   const [sharingOpen, setSharingOpen] = useState(false)
+  const [eventEditorOpen, setEventEditorOpen] = useState(false)
+  const [eventRevision, setEventRevision] = useState(0)
   const handleSessionExpired = useCallback(() => {
     setSessionExpired(true)
     setActionError({
@@ -102,6 +105,7 @@ export default function CalendarWorkspace({
   }, [editor])
 
   function refresh() {
+    setEventEditorOpen(false)
     setLoading(true)
     setSharingOpen(false)
     setLoadError(null)
@@ -224,12 +228,17 @@ export default function CalendarWorkspace({
           <p>Make room for what matters.</p>
         </div>
         <div className="actions">
-          <button disabled={loading || busy || expired} onClick={refresh}>
+          <button
+            disabled={loading || busy || expired || eventEditorOpen}
+            onClick={refresh}
+          >
             Refresh calendars
           </button>
           <button
             className="primary"
-            disabled={loading || busy || !!loadError || expired}
+            disabled={
+              loading || busy || !!loadError || expired || eventEditorOpen
+            }
             onClick={() => openEditor('create')}
           >
             New calendar
@@ -276,7 +285,7 @@ export default function CalendarWorkspace({
                       <button
                         key={calendar.id}
                         className="calendar-item"
-                        disabled={busy || expired}
+                        disabled={busy || expired || eventEditorOpen}
                         aria-pressed={calendar.id === selectedId}
                         onClick={() => {
                           setSelectedId(calendar.id)
@@ -424,17 +433,51 @@ export default function CalendarWorkspace({
                     Your role:{' '}
                     <strong>{selected.currentUserRole.toLowerCase()}</strong>
                   </p>
+                  {eventEditorOpen ? (
+                    <EventEditor
+                      key={selected.id}
+                      calendar={selected}
+                      accessToken={accessToken}
+                      onCancel={() => setEventEditorOpen(false)}
+                      onCreated={() => {
+                        setEventEditorOpen(false)
+                        setEventRevision((value) => value + 1)
+                        setNotice('Event created.')
+                      }}
+                      onSessionExpired={handleSessionExpired}
+                      onRefreshCalendars={refresh}
+                    />
+                  ) : (
+                    selected.currentUserRole !== 'VIEWER' && (
+                      <div className="actions event-actions">
+                        <button
+                          className="primary"
+                          disabled={busy || expired || unavailable}
+                          onClick={() => {
+                            setEventEditorOpen(true)
+                            setSharingOpen(false)
+                            setConfirmDelete(false)
+                            setNotice('')
+                          }}
+                        >
+                          New event
+                        </button>
+                      </div>
+                    )
+                  )}
                   {!expired && !unavailable && (
                     <CalendarDisplay
                       key={selected.id}
                       accessToken={accessToken}
                       calendarId={selected.id}
                       color={selected.color}
+                      refreshKey={eventRevision}
                     />
                   )}
                   {selected.currentUserRole !== 'VIEWER' &&
                     !expired &&
-                    !unavailable && (
+                    !unavailable &&
+                    !eventEditorOpen && (
                       <div className="sharing-controls">
                         <button
                           aria-expanded={sharingOpen}
@@ -493,14 +536,18 @@ export default function CalendarWorkspace({
                     ) : (
                       <div className="actions">
                         <button
-                          disabled={busy || expired || unavailable}
+                          disabled={
+                            busy || expired || unavailable || eventEditorOpen
+                          }
                           onClick={() => openEditor('edit')}
                         >
                           Edit calendar
                         </button>
                         <button
                           className="danger"
-                          disabled={busy || expired || unavailable}
+                          disabled={
+                            busy || expired || unavailable || eventEditorOpen
+                          }
                           onClick={() => {
                             setConfirmDelete(true)
                             setActionError(null)

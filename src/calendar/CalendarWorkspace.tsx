@@ -35,10 +35,12 @@ export default function CalendarDisplay({
   accessToken,
   calendarId,
   color,
+  refreshKey = 0,
 }: {
   accessToken: string
   calendarId: string
   color: string
+  refreshKey?: number
 }) {
   const [date, setDate] = useState(new Date())
   const [view, setView] = useState<View>('month')
@@ -74,7 +76,7 @@ export default function CalendarDisplay({
         setLoading(false)
       })
     return () => controller.abort()
-  }, [accessToken, calendarId, range.start, range.end, retry])
+  }, [accessToken, calendarId, range.start, range.end, retry, refreshKey])
 
   function beginLoad() {
     setEvents([])
