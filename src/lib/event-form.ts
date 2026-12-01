@@ -30,7 +30,7 @@ function dateParts(value: string): SourceDateDto | null {
 }
 
 function validTime(value: string) {
-  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+  return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?$/.test(value)
 }
 
 export function eventRequest(
@@ -60,10 +60,15 @@ export function eventRequest(
       ? 'Enter a valid exclusive end date, or leave it blank.'
       : 'Enter a valid end date and time, or leave both end fields blank.'
   if (start && end && hasEnd) {
-    const startValue =
-      draft.startDate + (draft.allDay ? '' : `T${draft.startTime}`)
-    const endValue = draft.endDate + (draft.allDay ? '' : `T${draft.endTime}`)
-    if (endValue <= startValue)
+    const seconds = (value: string) => {
+      const [hours, minutes, seconds = 0] = value.split(':').map(Number)
+      return hours * 3600 + minutes * 60 + seconds
+    }
+    if (
+      draft.endDate < draft.startDate ||
+      (draft.endDate === draft.startDate &&
+        (draft.allDay || seconds(draft.endTime) <= seconds(draft.startTime)))
+    )
       errors.sourceEnd = draft.allDay
         ? 'The exclusive end date must be after the start date.'
         : 'End must be after start.'
@@ -88,11 +93,24 @@ export function eventRequest(
       sourceSystem: 'GREGORIAN',
       sourceStart: {
         ...(start ?? { year: 0, month: 0, day: 0 }),
-        ...(!draft.allDay && { time: `${draft.startTime}:00` }),
+        ...(!draft.allDay && {
+          time:
+            draft.startTime.length === 5
+              ? `${draft.startTime}:00`
+              : draft.startTime,
+        }),
       },
       sourceEnd:
         hasEnd && end
-          ? { ...end, ...(!draft.allDay && { time: `${draft.endTime}:00` }) }
+          ? {
+              ...end,
+              ...(!draft.allDay && {
+                time:
+                  draft.endTime.length === 5
+                    ? `${draft.endTime}:00`
+                    : draft.endTime,
+              }),
+            }
           : undefined,
     },
   }

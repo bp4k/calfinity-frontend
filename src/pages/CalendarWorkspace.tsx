@@ -55,6 +55,7 @@ export default function CalendarWorkspace({
   const [sessionExpired, setSessionExpired] = useState(false)
   const [sharingOpen, setSharingOpen] = useState(false)
   const [eventEditorOpen, setEventEditorOpen] = useState(false)
+  const [editingEventId, setEditingEventId] = useState<string | undefined>()
   const [eventRevision, setEventRevision] = useState(0)
   const handleSessionExpired = useCallback(() => {
     setSessionExpired(true)
@@ -435,14 +436,17 @@ export default function CalendarWorkspace({
                   </p>
                   {eventEditorOpen ? (
                     <EventEditor
-                      key={selected.id}
+                      key={`event-editor-${selected.id}-${editingEventId ?? 'new'}`}
                       calendar={selected}
                       accessToken={accessToken}
+                      eventId={editingEventId}
                       onCancel={() => setEventEditorOpen(false)}
                       onCreated={() => {
                         setEventEditorOpen(false)
                         setEventRevision((value) => value + 1)
-                        setNotice('Event created.')
+                        setNotice(
+                          editingEventId ? 'Event updated.' : 'Event created.',
+                        )
                       }}
                       onSessionExpired={handleSessionExpired}
                       onRefreshCalendars={refresh}
@@ -454,6 +458,7 @@ export default function CalendarWorkspace({
                           className="primary"
                           disabled={busy || expired || unavailable}
                           onClick={() => {
+                            setEditingEventId(undefined)
                             setEventEditorOpen(true)
                             setSharingOpen(false)
                             setConfirmDelete(false)
@@ -473,6 +478,19 @@ export default function CalendarWorkspace({
                       color={selected.color}
                       refreshKey={eventRevision}
                       onLogin={onLogin}
+                      onEdit={
+                        selected.currentUserRole !== 'VIEWER' &&
+                        !eventEditorOpen &&
+                        !busy
+                          ? (eventId) => {
+                              setEditingEventId(eventId)
+                              setEventEditorOpen(true)
+                              setSharingOpen(false)
+                              setConfirmDelete(false)
+                              setNotice('')
+                            }
+                          : undefined
+                      }
                     />
                   )}
                   {selected.currentUserRole !== 'VIEWER' &&

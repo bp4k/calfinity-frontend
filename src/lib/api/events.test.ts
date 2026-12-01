@@ -33,6 +33,17 @@ function setup(body: unknown = saved, status = 200) {
 }
 
 describe('event API', () => {
+  it('loads a single stored event with authentication and cancellation', async () => {
+    const { events, fetch } = setup()
+    const controller = new AbortController()
+    expect(
+      await events.getEvent('event-1', { signal: controller.signal }),
+    ).toEqual(saved)
+    const [url, options] = fetch.mock.calls[0]
+    expect(url).toBe('/api/v1/events/event-1')
+    expect(options.headers.get('Authorization')).toBe('Bearer access-token')
+    expect(options.signal).toBe(controller.signal)
+  })
   it('loads event definitions from the calendar endpoint', async () => {
     const { events, fetch } = setup([saved])
     expect(await events.getEvents('calendar-1')).toEqual([saved])

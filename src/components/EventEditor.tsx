@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, createEventApi } from '../lib/api'
-import type { EventModel } from '../lib/api'
+import type { EventModel, SourceDateDto } from '../lib/api'
 import type { Calendar } from '../lib/api/calendars'
 import { eventRequest } from '../lib/event-form'
 import type { EventDraft, EventFieldErrors } from '../lib/event-form'
@@ -22,9 +22,16 @@ function initialDraft(): EventDraft {
   }
 }
 
+function dateInput(date?: SourceDateDto | null) {
+  return date
+    ? `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`
+    : ''
+}
+
 export default function EventEditor({
   calendar,
   accessToken,
+  eventId,
   onCreated,
   onCancel,
   onSessionExpired,
@@ -32,6 +39,7 @@ export default function EventEditor({
 }: {
   calendar: Calendar
   accessToken: string
+  eventId?: string
   onCreated: (event: EventModel) => void
   onCancel: () => void
   onSessionExpired: () => void
@@ -42,6 +50,10 @@ export default function EventEditor({
     [accessToken],
   )
   const [draft, setDraft] = useState(initialDraft)
+  const [original, setOriginal] = useState<EventModel | null>(null)
+  const [loading, setLoading] = useState(!!eventId)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
   const [errors, setErrors] = useState<EventFieldErrors>({})
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -52,6 +64,57 @@ export default function EventEditor({
   const mutation = useRef<AbortController | null>(null)
   const title = useRef<HTMLInputElement>(null)
   const id = useId()
+
+  useEffect(() => {
+    if (!eventId || calendar.currentUserRole === 'VIEWER') return
+    const controller = new AbortController()
+    events
+      .getEvent(eventId, { signal: controller.signal })
+      .then((event) => {
+        if (controller.signal.aborted) return
+        if (
+          event.calendarId !== calendar.id ||
+          event.sourceSystem !== 'GREGORIAN' ||
+          event.recurrence
+        ) {
+          setBlocked(true)
+          setMessage(
+            'Only one-time Gregorian events in this calendar can be edited yet.',
+          )
+        } else {
+          setOriginal(event)
+          setDraft({
+            title: event.title,
+            description: event.description ?? '',
+            location: event.location ?? '',
+            allDay: event.allDay,
+            startDate: dateInput(event.sourceStart),
+            startTime: event.sourceStart.time ?? '',
+            endDate: dateInput(event.sourceEnd),
+            endTime: event.sourceEnd?.time ?? '',
+            timeZone: event.timeZone ?? initialDraft().timeZone,
+          })
+        }
+        setLoading(false)
+        title.current?.focus()
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setLoading(false)
+        setLoadFailed(true)
+        setMessage('Unable to load this event. Retry or cancel editing.')
+        if (error instanceof ApiError && error.status === 401)
+          onSessionExpired()
+      })
+    return () => controller.abort()
+  }, [
+    eventId,
+    events,
+    calendar.id,
+    calendar.currentUserRole,
+    retry,
+    onSessionExpired,
+  ])
 
   useEffect(() => {
     title.current?.focus()
@@ -85,7 +148,14 @@ export default function EventEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (mutation.current || blocked || calendar.currentUserRole === 'VIEWER')
+    if (
+      mutation.current ||
+      blocked ||
+      loading ||
+      loadFailed ||
+      (eventId && !original) ||
+      calendar.currentUserRole === 'VIEWER'
+    )
       return
     const result = eventRequest(draft, calendar.id)
     setErrors(result.errors)
@@ -98,9 +168,15 @@ export default function EventEditor({
     mutation.current = controller
     setBusy(true)
     try {
-      const saved = await events.createEvent(result.request, {
-        signal: controller.signal,
-      })
+      const options = { signal: controller.signal }
+      const saved =
+        eventId && original
+          ? await events.updateEvent(
+              eventId,
+              { ...result.request, version: original.version },
+              options,
+            )
+          : await events.createEvent(result.request, options)
       if (controller.signal.aborted) return
       setDirty(false)
       onCreated(saved)
@@ -111,11 +187,16 @@ export default function EventEditor({
           setBlocked(true)
           setMessage('Your session has expired. Sign in again to continue.')
           onSessionExpired()
+        } else if (error.status === 409) {
+          setBlocked(true)
+          setMessage(
+            'This event changed while you were editing. Your changes have not been saved. Cancel and reopen the event to load the latest version.',
+          )
         } else if (error.status === 403 || error.status === 404) {
           setBlocked(true)
           setNeedsRefresh(true)
           setMessage(
-            'This calendar is no longer available for creating events. Refresh your calendars.',
+            'This event or calendar is no longer available for saving. Refresh your calendars.',
           )
         } else if (
           error.status === 400 &&
@@ -165,16 +246,31 @@ export default function EventEditor({
   return (
     <form
       className="event-editor"
-      aria-label="Create event"
-      aria-busy={busy}
+      aria-label={eventId ? 'Edit event' : 'Create event'}
+      aria-busy={busy || loading}
       onSubmit={save}
       noValidate
     >
-      <h3>Create an event</h3>
+      <h3>{eventId ? 'Edit event' : 'Create an event'}</h3>
       <p>In {calendar.name}. Dates use the Gregorian calendar.</p>
+      {loading && <p role="status">Loading event…</p>}
       {message && (
         <div role="alert" className="error">
           <p>{message}</p>
+          {loadFailed && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setLoading(true)
+                setLoadFailed(false)
+                setMessage('')
+                setRetry((value) => value + 1)
+              }}
+            >
+              Retry loading event
+            </button>
+          )}
           {needsRefresh && (
             <button type="button" onClick={onRefreshCalendars}>
               Refresh calendars
@@ -182,7 +278,7 @@ export default function EventEditor({
           )}
         </div>
       )}
-      <fieldset disabled={busy || blocked}>
+      <fieldset disabled={busy || blocked || loading || loadFailed}>
         <label htmlFor={`${id}-title`}>Event title</label>
         <input
           ref={title}
@@ -238,7 +334,12 @@ export default function EventEditor({
               <label htmlFor={`${id}-start-time`}>Start time</label>
               <input
                 id={`${id}-start-time`}
-                type="time"
+                type={
+                  (draft.startTime.split('.')[1]?.length ?? 0) > 3
+                    ? 'text'
+                    : 'time'
+                }
+                step="0.001"
                 value={draft.startTime}
                 onChange={(event) => change('startTime', event.target.value)}
                 required
@@ -268,7 +369,12 @@ export default function EventEditor({
               <label htmlFor={`${id}-end-time`}>End time</label>
               <input
                 id={`${id}-end-time`}
-                type="time"
+                type={
+                  (draft.endTime.split('.')[1]?.length ?? 0) > 3
+                    ? 'text'
+                    : 'time'
+                }
+                step="0.001"
                 value={draft.endTime}
                 onChange={(event) => change('endTime', event.target.value)}
                 aria-invalid={!!errors.sourceEnd}
@@ -300,7 +406,11 @@ export default function EventEditor({
         )}
       </fieldset>
       <div className="actions">
-        <button className="primary" type="submit" disabled={busy || blocked}>
+        <button
+          className="primary"
+          type="submit"
+          disabled={busy || blocked || loading || loadFailed}
+        >
           {busy ? 'Saving event…' : 'Save event'}
         </button>
         <button
@@ -313,7 +423,7 @@ export default function EventEditor({
       </div>
       {confirmDiscard && (
         <section className="delete-confirm" aria-label="Discard event changes">
-          <p>Discard this unsaved event?</p>
+          <p>Discard these unsaved event changes?</p>
           <div className="actions">
             <button type="button" onClick={onCancel}>
               Discard event

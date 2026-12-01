@@ -74,16 +74,16 @@ refresh tokens, or retry requests. The Keycloak example variables are unused: au
 
 ### Event API client
 
-`createEventApi(api, getAccessToken)` adds typed `getEvents(calendarId)`,
+`createEventApi(api, getAccessToken)` adds typed `getEvent(eventId)`, `getEvents(calendarId)`,
 `createEvent(request)`, `updateEvent(eventId, request)`, and `deleteEvent(eventId)`
 methods. Supply the authentication context's asynchronous token getter; it is
 called for every request so refreshed tokens are used without storing them here.
 The client uses `VITE_API_BASE_URL` through the shared `api` instance.
 
 Event paths are relative to that base: `calendars/{calendarId}/events` for event
-definitions, and `events` / `events/{eventId}` for mutations. The create editor
-requires the paired backend create/read event endpoints. Update/delete endpoints
-remain separate work. Updates include the event's `version` for concurrency checks.
+definitions, and `events` / `events/{eventId}` for mutations. The editor
+requires the paired backend create/read/update event endpoints. Deletion
+remains separate work. Updates include the event's `version` for concurrency checks.
 Source dates remain calendar-system fields, including date-only all-day values;
 the client does not convert them to JavaScript dates or expand recurrence.
 
@@ -220,8 +220,11 @@ Saving disables duplicate submissions. Failed saves preserve entered values;
 permission errors require a calendar refresh and expired sessions require sign-in.
 While the editor is open, calendar switching and settings are disabled to preserve
 the draft. Cancel asks before discarding changes, and browser navigation warns
-about an unsaved draft. Recurrence, non-Gregorian creation, editing, and deletion
-are not part of this create-event editor.
+about an unsaved draft. Owners and editors can select an event and choose **Edit
+event** to load its stored source fields and version into the same form. Saving
+updates the existing event in its current calendar. A 409 conflict preserves the
+draft and blocks another save; cancel and reopen to load the latest version.
+Recurrence, non-Gregorian event editing/creation, and deletion remain separate work.
 
 For local integration, start the backend with PostgreSQL and Keycloak configured,
 set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.

@@ -48,6 +48,7 @@ it.each([
   [{ startTime: '25:00' }, 'sourceStart'],
   [{ endDate: '2026-11-29' }, 'sourceEnd'],
   [{ endTime: '09:00' }, 'sourceEnd'],
+  [{ endTime: '09:00:00' }, 'sourceEnd'],
   [{ endTime: '' }, 'sourceEnd'],
   [{ timeZone: 'Invalid/Zone' }, 'timeZone'],
   [{ timeZone: '' }, 'timeZone'],

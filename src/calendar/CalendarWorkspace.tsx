@@ -44,12 +44,14 @@ export default function CalendarDisplay({
   color,
   refreshKey = 0,
   onLogin,
+  onEdit,
 }: {
   accessToken: string
   calendarId: string
   color: string
   refreshKey?: number
   onLogin: () => void
+  onEdit?: (eventId: string) => void
 }) {
   const [date, setDate] = useState(new Date())
   const [view, setView] = useState<View>('month')
@@ -76,6 +78,7 @@ export default function CalendarDisplay({
       .then((result) => {
         if (controller.signal.aborted) return
         setEvents((result ?? []).map(displayEvent))
+        setSelected(null)
         setError('')
         setExpired(false)
         setLoading(false)
@@ -169,6 +172,9 @@ export default function CalendarDisplay({
           </p>
           {selected.location && <p>{selected.location}</p>}
           {selected.description && <p>{selected.description}</p>}
+          {onEdit && (
+            <button onClick={() => onEdit(selected.eventId)}>Edit event</button>
+          )}
         </aside>
       )}
     </div>
