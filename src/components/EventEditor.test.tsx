@@ -26,7 +26,7 @@ function json(body: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
-function mount(role: Calendar['currentUserRole'] = 'OWNER') {
+function mount(role: Calendar['currentUserRole'] = 'OWNER', eventId?: string) {
   const callbacks = {
     onCreated: vi.fn(),
     onCancel: vi.fn(),
@@ -38,6 +38,7 @@ function mount(role: Calendar['currentUserRole'] = 'OWNER') {
       <EventEditor
         calendar={{ ...calendar, currentUserRole: role }}
         accessToken="token"
+        eventId={eventId}
         {...callbacks}
       />,
     ),
@@ -226,5 +227,131 @@ it('requires confirmation before discarding a changed draft', async () => {
 it('does not offer an editor or send requests for a viewer', () => {
   mount('VIEWER')
   expect(screen.queryByRole('form')).toBeNull()
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+const storedEvent = {
+  id: 'event-1',
+  calendarId: calendar.id,
+  title: 'Original event',
+  description: 'Original description',
+  location: 'Library',
+  version: 7,
+  allDay: false,
+  sourceSystem: 'GREGORIAN',
+  timeZone: 'Asia/Kolkata',
+  sourceStart: { year: 2026, month: 11, day: 30, time: '09:00:30.123456' },
+  sourceEnd: { year: 2026, month: 11, day: 30, time: '10:00:45' },
+}
+
+it('loads original source dates and saves an edit with its version and full time precision', async () => {
+  fetcher
+    .mockResolvedValueOnce(json(storedEvent))
+    .mockResolvedValueOnce(json({ ...storedEvent, version: 8 }))
+  const view = mount('EDITOR', storedEvent.id)
+  await waitFor(() =>
+    expect(
+      (screen.getByLabelText('Event title') as HTMLInputElement).value,
+    ).toBe('Original event'),
+  )
+  expect((screen.getByLabelText('Start time') as HTMLInputElement).value).toBe(
+    '09:00:30.123456',
+  )
+  expect((screen.getByLabelText('Time zone') as HTMLInputElement).value).toBe(
+    'Asia/Kolkata',
+  )
+  await userEvent.clear(screen.getByLabelText('Event title'))
+  await userEvent.type(screen.getByLabelText('Event title'), 'Updated event')
+  await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
+  await waitFor(() => expect(view.onCreated).toHaveBeenCalledOnce())
+  const [url, options] = fetcher.mock.calls[1]
+  expect(url).toBe('/api/v1/events/event-1')
+  expect(options.method).toBe('PUT')
+  expect(JSON.parse(options.body)).toEqual({
+    calendarId: calendar.id,
+    title: 'Updated event',
+    description: storedEvent.description,
+    location: storedEvent.location,
+    allDay: false,
+    sourceSystem: 'GREGORIAN',
+    timeZone: storedEvent.timeZone,
+    sourceStart: storedEvent.sourceStart,
+    sourceEnd: storedEvent.sourceEnd,
+    version: 7,
+  })
+  expect(options.headers.get('Authorization')).toBe('Bearer token')
+})
+
+it('keeps a stale edit and blocks resubmission rather than overwriting another change', async () => {
+  fetcher
+    .mockResolvedValueOnce(json(storedEvent))
+    .mockResolvedValueOnce(json({ code: 'EVENT_CONFLICT' }, 409))
+  const view = mount('OWNER', storedEvent.id)
+  await waitFor(() =>
+    expect(
+      (screen.getByLabelText('Event title') as HTMLInputElement).value,
+    ).toBe('Original event'),
+  )
+  await userEvent.type(screen.getByLabelText('Event title'), ' draft')
+  await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
+  expect(await screen.findByText(/changed while you were editing/)).toBeTruthy()
+  expect((screen.getByLabelText('Event title') as HTMLInputElement).value).toBe(
+    'Original event draft',
+  )
+  expect(
+    (screen.getByRole('button', { name: 'Save event' }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true)
+  expect(view.onCreated).not.toHaveBeenCalled()
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel event' }))
+  expect(await screen.findByLabelText('Discard event changes')).toBeTruthy()
+})
+
+it('retries failed loading and preserves date-only optional ends', async () => {
+  fetcher
+    .mockRejectedValueOnce(new TypeError('Network failed'))
+    .mockResolvedValueOnce(
+      json({
+        ...storedEvent,
+        allDay: true,
+        sourceStart: { year: 2026, month: 11, day: 30 },
+        sourceEnd: null,
+        timeZone: null,
+      }),
+    )
+  mount('OWNER', storedEvent.id)
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Retry loading event' }),
+  )
+  await waitFor(() =>
+    expect(
+      (screen.getByLabelText('Event title') as HTMLInputElement).value,
+    ).toBe('Original event'),
+  )
+  expect(
+    (screen.getByLabelText('End date (exclusive)') as HTMLInputElement).value,
+  ).toBe('')
+  expect(screen.queryByLabelText('Start time')).toBeNull()
+})
+
+it.each(['HIJRI', 'MALAYALAM'])(
+  'blocks editing unsupported %s definitions without converting them',
+  async (sourceSystem) => {
+    fetcher.mockResolvedValueOnce(json({ ...storedEvent, sourceSystem }))
+    mount('OWNER', storedEvent.id)
+    expect(
+      await screen.findByText(/Only one-time Gregorian events/),
+    ).toBeTruthy()
+    expect(
+      (screen.getByRole('button', { name: 'Save event' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true)
+    expect(fetcher).toHaveBeenCalledOnce()
+  },
+)
+
+it('does not fetch an event for a viewer', () => {
+  mount('VIEWER', storedEvent.id)
   expect(fetcher).not.toHaveBeenCalled()
 })

@@ -87,6 +87,16 @@ export function createEventApi(
   }
 
   return {
+    getEvent(
+      eventId: string,
+      options: EventRequestOptions = {},
+    ): Promise<EventModel> {
+      return requestData(`events/${encodeId(eventId)}`, {
+        ...options,
+        method: 'GET',
+      })
+    },
+
     /** Returns stored event definitions, not expanded recurring occurrences. */
     getEvents(
       calendarId: string,
