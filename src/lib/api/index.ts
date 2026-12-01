@@ -2,6 +2,8 @@ import { createApiClient } from './client'
 
 export { ApiError, createApiClient } from './client'
 export type { RequestOptions } from './client'
+export { exportCalendar } from './calendar-export'
+export type { ExportRange } from './calendar-export'
 export { createSharingApi } from './sharing'
 export type { MemberRole, Membership } from './sharing'
 export { createCalendarApi } from './calendars'

@@ -109,6 +109,8 @@ Variables prefixed with `VITE_` are visible in the browser. Never put secrets in
 - `src/lib/api/calendars.ts`: Typed calendar API client
 - `src/components/SharingPanel.tsx`: Member list, invitations, role changes, and removal
 - `src/lib/api/sharing.ts`: Typed backend sharing client
+- `src/components/CalendarExport.tsx`: Visible-range calendar download
+- `src/lib/api/calendar-export.ts`: Authenticated ICS export and temporary download handling
 - `src/main.tsx`: React entry point
 - `src/index.css`: Global styles
 - `src/app/`: Future app configuration and routing
@@ -281,3 +283,47 @@ member/editor behavior before acceptance exists, use a seeded active membership.
 Also verify unknown email (404), duplicate invite (409), permission loss (403), and
 expired authentication (401). Automated tests mock these HTTP responses; they do
 not establish live backend connectivity.
+
+## Calendar export (publishing groundwork)
+
+After a selected calendar loads, choose **Export .ics** below the calendar to request
+a one-time calendar file for the same range used by the occurrence view. Month
+views include adjacent displayed days; the range also includes the existing
+all-day/time-zone padding. **What's included?** shows the actual start and exclusive
+end in your browser's time zone. Empty calendars can be exported too. Import the
+downloaded file into a calendar app; future changes do not synchronize automatically.
+
+The frontend requests
+`GET /api/v1/calendars/{calendarId}/calendar.ics?start=...&end=...` with a bearer
+authorization header, `Accept: text/calendar`, and `cache: no-store`. It uses the
+configured API base and existing shared request/path/error handling. The shared
+client's new `requestText` method requires an explicit response MIME type; normal
+JSON requests retain their existing content-type checks. Unexpected HTML, JSON,
+empty responses, or missing calendar envelope markers do not create a download.
+
+The backend owns ICS serialization, Gregorian/Hijri projection, permissions, and
+range validation. Its current exports cover stored one-time events and reject
+unsupported/invalid conversions with 422. Backend errors preserve their HTTP status
+and body; export feedback covers range errors, expired authentication, permission
+loss, deleted calendars, conversion failures, and unavailable storage. Users can
+retry transient failures explicitly; no export request is automatically retried.
+
+Navigating to another range, switching calendars, refreshing events, or unmounting
+the view cancels an in-progress export and ignores its late response. The download
+uses a temporary Blob URL and a fixed date-based filename. Tokens never appear in
+export URLs or filenames, and the Blob URL is revoked after the download starts.
+A download confirmation means the browser was asked to save it, not that the file
+was verified on disk.
+
+This implements a frontend publishing increment for task 8's `publishCalendar`
+groundwork. **It is not CalDAV subscription or two-way synchronization.** Subscription
+creation/revocation, discovery, Google connections, recurrence export, and external
+client interoperability remain follow-up work. No backend changes are included.
+
+Manual verification: with a running backend and a signed-in account, select an owned
+or shared calendar, navigate to a known range, and export. Confirm the file imports
+with the expected timed/all-day events and Unicode text in another calendar app.
+Repeat with an empty range, then verify revoked access, token expiry, unsupported
+conversion, and offline failures. Change range during a delayed export and confirm
+no obsolete file is downloaded. Automated tests mock responses and the browser
+download trigger; they do not verify live backend connectivity or external apps.
