@@ -430,6 +430,7 @@ export default function CalendarWorkspace({
                       accessToken={accessToken}
                       calendarId={selected.id}
                       color={selected.color}
+                      onLogin={onLogin}
                     />
                   )}
                   {selected.currentUserRole !== 'VIEWER' &&
