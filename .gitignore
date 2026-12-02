@@ -29,3 +29,6 @@ dist-ssr
 !.env.example
 !.env.production
 coverage/
+
+# LOCAL_RUN.sh state (backend path, generated env, PIDs, logs)
+.local-run/

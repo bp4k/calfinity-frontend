@@ -10,10 +10,23 @@ import type { Calendar } from '../lib/api/calendars'
 import { eventRequest, weekdays } from '../lib/event-form'
 import type { EventDraft, EventFieldErrors } from '../lib/event-form'
 
-function initialDraft(): EventDraft {
-  const now = new Date()
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-  return {
+function localDate(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+function localTime(date: Date) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+/** A start/end chosen on the calendar grid before the editor opened. */
+export interface EventSlot {
+  start: Date
+  end: Date
+  allDay: boolean
+}
+
+function initialDraft(slot?: EventSlot): EventDraft {
+  const today = localDate(new Date())
+  const draft: EventDraft = {
     title: '',
     description: '',
     location: '',
@@ -24,6 +37,15 @@ function initialDraft(): EventDraft {
     endTime: '10:00',
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
   }
+  if (!slot) return draft
+  draft.allDay = slot.allDay
+  draft.startDate = localDate(slot.start)
+  draft.endDate = localDate(slot.end)
+  if (!slot.allDay) {
+    draft.startTime = localTime(slot.start)
+    draft.endTime = localTime(slot.end)
+  }
+  return draft
 }
 
 function dateInput(date?: SourceDateDto | null) {
@@ -36,6 +58,7 @@ export default function EventEditor({
   calendar,
   accessToken,
   eventId,
+  initialSlot,
   onCreated,
   onCancel,
   onSessionExpired,
@@ -44,6 +67,8 @@ export default function EventEditor({
   calendar: Calendar
   accessToken: string
   eventId?: string
+  /** Prefills the dates of a new event (ignored when editing). */
+  initialSlot?: EventSlot
   onCreated: (event: EventModel) => void
   onCancel: () => void
   onSessionExpired: () => void
@@ -53,7 +78,9 @@ export default function EventEditor({
     () => createEventApi(api, async () => accessToken),
     [accessToken],
   )
-  const [draft, setDraft] = useState(initialDraft)
+  const [draft, setDraft] = useState(() =>
+    initialDraft(eventId ? undefined : initialSlot),
+  )
   const [original, setOriginal] = useState<EventModel | null>(null)
   const [loading, setLoading] = useState(!!eventId)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -341,9 +368,16 @@ export default function EventEditor({
       noValidate
     >
       <h3>{eventId ? 'Edit event' : 'Create an event'}</h3>
-      <p>In {calendar.name}. Dates use the Gregorian calendar.</p>
+      <p className="event-editor-calendar">
+        <span
+          className="color-dot"
+          style={{ backgroundColor: calendar.color }}
+          aria-hidden="true"
+        />
+        In {calendar.name}. Dates use the Gregorian calendar.
+      </p>
       {original?.recurrence && (
-        <p>Changes apply to the entire recurring series.</p>
+        <p className="muted">Changes apply to the entire recurring series.</p>
       )}
       {loading && <p role="status">Loading event…</p>}
       {message && (
@@ -374,6 +408,8 @@ export default function EventEditor({
         <label htmlFor={`${id}-title`}>Event title</label>
         <input
           ref={title}
+          className="event-title-input"
+          placeholder="Add title"
           id={`${id}-title`}
           value={draft.title}
           onChange={(event) => change('title', event.target.value)}
