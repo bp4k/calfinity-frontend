@@ -378,3 +378,19 @@ Repeat with an empty range, then verify revoked access, token expiry, unsupporte
 conversion, and offline failures. Change range during a delayed export and confirm
 no obsolete file is downloaded. Automated tests mock responses and the browser
 download trigger; they do not verify live backend connectivity or external apps.
+
+## Read-only calendar subscriptions
+
+Calendar owners can create, list, and revoke subscription links from the calendar
+workspace. Add a new link to a client using its calendar-by-URL feature. The
+client controls the refresh schedule. Each refresh includes the calendar's
+current active events, including edits and deletions.
+
+The API returns the feed URL once, at creation. Anyone with the link can read
+the calendar, so use HTTPS and treat the URL as a credential. Only the token
+hash is stored in the database. Keep the URL out of access logs when deploying
+the feed route. Revocation blocks future requests. Clients may retain previously
+downloaded data.
+
+These links use iCalendar feeds. CalDAV discovery, client write-back, and
+persisted recurring series require further implementation.

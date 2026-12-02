@@ -1,3 +1,4 @@
+import CalendarSubscriptions from '../components/CalendarSubscriptions'
 import CalendarDisplay from '../calendar/CalendarWorkspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
@@ -622,6 +623,15 @@ export default function CalendarWorkspace({
                           />
                         )}
                       </div>
+                    )}
+                  {selected.currentUserRole === 'OWNER' &&
+                    !expired &&
+                    !unavailable && (
+                      <CalendarSubscriptions
+                        key={`subscriptions-${selected.id}`}
+                        accessToken={accessToken}
+                        calendarId={selected.id}
+                      />
                     )}
                   {selected.currentUserRole === 'OWNER' ? (
                     confirmDelete ? (
