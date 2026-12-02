@@ -237,8 +237,9 @@ it.each(['OWNER', 'EDITOR'])(
     await userEvent.click(screen.getByRole('button', { name: 'Keep event' }))
     expect(screen.queryByLabelText('Delete event confirmation')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Delete event' }))
+    // The dialog is exposed once its focus handling settles after the last one closed.
     await userEvent.click(
-      screen.getByRole('button', { name: 'Confirm delete event' }),
+      await screen.findByRole('button', { name: 'Confirm delete event' }),
     )
     expect(await screen.findByText('Event deleted.')).toBeTruthy()
     await screen.findByText('No events in this range.')

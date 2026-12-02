@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { Body1, Button } from '@fluentui/react-components'
+import Icon from './Icons'
+import { DangerButton, ErrorBar } from './ui'
 import { api, ApiError } from '../lib/api'
 
 export default function LeaveCalendar({
@@ -9,6 +12,8 @@ export default function LeaveCalendar({
   onLeft,
   onBusyChange,
   onSessionExpired,
+  startConfirming = false,
+  onCancel,
 }: {
   accessToken: string
   calendarId: string
@@ -17,8 +22,12 @@ export default function LeaveCalendar({
   onLeft: () => void
   onBusyChange: (busy: boolean) => void
   onSessionExpired: () => void
+  /** Opens directly on the confirmation step (when shown in a dialog). */
+  startConfirming?: boolean
+  /** Called by "Keep membership" instead of returning to the Leave button. */
+  onCancel?: () => void
 }) {
-  const [confirm, setConfirm] = useState(false)
+  const [confirm, setConfirm] = useState(startConfirming)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef<AbortController | null>(null)
@@ -64,27 +73,35 @@ export default function LeaveCalendar({
 
   return (
     <section aria-label="Leave shared calendar" aria-busy={busy}>
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorBar>{error}</ErrorBar>}
       {confirm ? (
         <>
-          <p>
+          <Body1 as="p">
             Leave {name}? You will need a new invitation to access it again.
-          </p>
-          <button
-            className="danger"
-            disabled={disabled || busy}
-            onClick={() => void leave()}
-          >
-            Confirm leave
-          </button>
-          <button disabled={busy} onClick={() => setConfirm(false)}>
-            Keep membership
-          </button>
+          </Body1>
+          <div className="actions dialog-actions">
+            <Button
+              disabled={busy}
+              onClick={() => (onCancel ? onCancel() : setConfirm(false))}
+            >
+              Keep membership
+            </Button>
+            <DangerButton
+              disabled={disabled || busy}
+              onClick={() => void leave()}
+            >
+              Confirm leave
+            </DangerButton>
+          </div>
         </>
       ) : (
-        <button disabled={disabled || busy} onClick={() => setConfirm(true)}>
+        <Button
+          icon={<Icon name="logout" size={16} />}
+          disabled={disabled || busy}
+          onClick={() => setConfirm(true)}
+        >
           Leave calendar
-        </button>
+        </Button>
       )}
     </section>
   )

@@ -1,14 +1,45 @@
 import CalendarSubscriptions from '../components/CalendarSubscriptions'
 import CalendarDisplay from '../calendar/CalendarWorkspace'
-import type { SlotSelection } from '../calendar/CalendarWorkspace'
+import type {
+  DisplayCalendar,
+  SlotSelection,
+} from '../calendar/CalendarWorkspace'
 import MiniMonth from '../calendar/MiniMonth'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { visibleRange } from '../calendar/dates'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  Body1,
+  Button,
+  Caption1,
+  Caption1Strong,
+  Checkbox,
+  ColorSwatch,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  Field,
+  Input,
+  Spinner,
+  Subtitle2,
+  SwatchPicker,
+  Title3,
+  Toast,
+  ToastTitle,
+  Toaster,
+  useToastController,
+} from '@fluentui/react-components'
+import { ChoiceDropdown, DangerButton, ErrorBar } from '../components/ui'
 import SharingPanel from '../components/SharingPanel'
 import EventEditor from '../components/EventEditor'
 import InvitationInbox from '../components/InvitationInbox'
 import LeaveCalendar from '../components/LeaveCalendar'
 import CalDavSettings from '../components/CalDavSettings'
+import CalendarExport from '../components/CalendarExport'
 import Icon from '../components/Icons'
+import Menu from '../components/Menu'
+import type { MenuItem } from '../components/Menu'
 import Modal from '../components/Modal'
 import { addHours, isToday, startOfHour } from 'date-fns'
 import type { CSSProperties, FormEvent } from 'react'
@@ -16,6 +47,7 @@ import type { View } from 'react-big-calendar'
 import { api, ApiError, createEventApi } from '../lib/api'
 import { createCalendarApi } from '../lib/api/calendars'
 import type { Calendar, CalendarType } from '../lib/api/calendars'
+import { readStored, writeStored } from '../lib/local-settings'
 
 interface Failure {
   message: string
@@ -46,16 +78,33 @@ function defaultSlot(focus: Date): SlotSelection {
   return { start, end: addHours(start, 1), allDay: false }
 }
 
+/** Calendars the person has switched off in the sidebar, remembered in this browser. */
+const HIDDEN_KEY = 'calfinity.hidden-calendars'
+function loadHidden() {
+  const stored = readStored<unknown>(HIDDEN_KEY)
+  return Array.isArray(stored)
+    ? stored.filter((id): id is string => typeof id === 'string')
+    : []
+}
+
+type Panel = 'sharing' | 'leave' | 'export' | 'subscriptions'
+const canWrite = (calendar: Calendar) => calendar.currentUserRole !== 'VIEWER'
+
 export default function CalendarWorkspace({
   accessToken,
   onLogin,
   sidebarOpen = true,
   onSidebarClose,
+  calDavOpen = false,
+  onCalDavClose,
 }: {
   accessToken: string
   onLogin: () => void
   sidebarOpen?: boolean
   onSidebarClose?: () => void
+  /** Shows the "Connect a calendar app" dialog (opened from the profile menu). */
+  calDavOpen?: boolean
+  onCalDavClose?: () => void
 }) {
   const [focusDate, setFocusDate] = useState(() => new Date())
   const [calendarView, setCalendarView] = useState<View>('week')
@@ -65,11 +114,14 @@ export default function CalendarWorkspace({
     [accessToken],
   )
   const [calendars, setCalendars] = useState<Calendar[]>([])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [hiddenIds, setHiddenIds] = useState<string[]>(loadHidden)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<Failure | null>(null)
   const [actionError, setActionError] = useState<Failure | null>(null)
   const [reload, setReload] = useState(0)
+  // The calendar acted on from its sidebar menu (edit, delete, sharing, …).
+  const [targetId, setTargetId] = useState<string | null>(null)
+  const [panel, setPanel] = useState<Panel | null>(null)
   const [editor, setEditor] = useState<'create' | 'edit' | null>(null)
   const [name, setName] = useState('')
   const [color, setColor] = useState('#4285F4')
@@ -81,11 +133,13 @@ export default function CalendarWorkspace({
     calendarId: string
   } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const toasterId = useId()
+  const { dispatchToast } = useToastController(toasterId)
   const [sessionExpired, setSessionExpired] = useState(false)
-  const [sharingOpen, setSharingOpen] = useState(false)
   const [eventEditorOpen, setEventEditorOpen] = useState(false)
   const [editingEventId, setEditingEventId] = useState<string | undefined>()
+  // The calendar the open event editor saves to.
+  const [eventCalendarId, setEventCalendarId] = useState<string | null>(null)
   const [eventRevision, setEventRevision] = useState(0)
   const handleSessionExpired = useCallback(() => {
     setSessionExpired(true)
@@ -96,7 +150,14 @@ export default function CalendarWorkspace({
   }, [])
   const mutation = useRef<AbortController | null>(null)
   const formHeading = useRef<HTMLHeadingElement>(null)
-  const selected = calendars.find((calendar) => calendar.id === selectedId)
+  const target = calendars.find((calendar) => calendar.id === targetId)
+  const eventCalendar = calendars.find(
+    (calendar) => calendar.id === eventCalendarId,
+  )
+  const visibleCalendars = calendars.filter(
+    (calendar) => !hiddenIds.includes(calendar.id),
+  )
+  const writableCalendars = calendars.filter(canWrite)
   const expired =
     sessionExpired || loadError?.status === 401 || actionError?.status === 401
   const unavailable = actionError?.status === 403 || actionError?.status === 404
@@ -112,11 +173,6 @@ export default function CalendarWorkspace({
       .then((result) => {
         if (controller.signal.aborted) return
         setCalendars(result)
-        setSelectedId((previous) =>
-          result.some((calendar) => calendar.id === previous)
-            ? previous
-            : (result[0]?.id ?? null),
-        )
         setLoading(false)
       })
       .catch((error: unknown) => {
@@ -130,24 +186,60 @@ export default function CalendarWorkspace({
     return () => controller.abort()
   }, [calendarsApi, reload])
 
+  useEffect(() => writeStored(HIDDEN_KEY, hiddenIds), [hiddenIds])
   useEffect(() => () => mutation.current?.abort(), [])
   useEffect(() => {
     if (editor) formHeading.current?.focus()
   }, [editor])
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 6000)
-    return () => window.clearTimeout(timer)
-  }, [notice])
+  /** Shows a short confirmation as a Fluent toast. */
+  function notify(message: string) {
+    dispatchToast(
+      <Toast>
+        <ToastTitle>{message}</ToastTitle>
+      </Toast>,
+      { intent: 'success', timeout: 6000, position: 'bottom' },
+    )
+  }
 
-  function openEventEditor(eventId?: string, slot?: SlotSelection) {
+  /** Where a new event goes: the last calendar picked, else a visible personal one. */
+  function defaultEventCalendar() {
+    const preferred = writableCalendars.find(
+      (calendar) => calendar.id === eventCalendarId,
+    )
+    const visible = writableCalendars.filter(
+      (calendar) => !hiddenIds.includes(calendar.id),
+    )
+    return (
+      preferred ??
+      visible.find(
+        (calendar) =>
+          calendar.type === 'PERSONAL' && calendar.currentUserRole === 'OWNER',
+      ) ??
+      visible[0] ??
+      writableCalendars[0]
+    )
+  }
+  const draftCalendar = eventCalendar ?? defaultEventCalendar()
+
+  function clearTransient() {
     setEventToDelete(null)
+    setConfirmDelete(false)
+    setPanel(null)
+  }
+  function openEventEditor(
+    calendarId: string,
+    eventId?: string,
+    slot?: SlotSelection,
+  ) {
+    clearTransient()
+    setEventCalendarId(calendarId)
     setEditingEventId(eventId)
     setSlotDraft(eventId ? null : (slot ?? null))
     setEventEditorOpen(true)
-    setSharingOpen(false)
-    setConfirmDelete(false)
-    setNotice('')
+  }
+  function openNewEvent(slot: SlotSelection) {
+    const calendar = defaultEventCalendar()
+    if (calendar) openEventEditor(calendar.id, undefined, slot)
   }
   function closeEventEditor() {
     setEventEditorOpen(false)
@@ -155,28 +247,38 @@ export default function CalendarWorkspace({
   }
 
   function refresh() {
-    setEventToDelete(null)
+    clearTransient()
     setEventEditorOpen(false)
     setLoading(true)
-    setSharingOpen(false)
     setLoadError(null)
     setActionError(null)
     setEditor(null)
-    setConfirmDelete(false)
-    setNotice('')
     setReload((value) => value + 1)
   }
-  function openEditor(mode: 'create' | 'edit') {
-    setEventToDelete(null)
+  function openEditor(mode: 'create' | 'edit', calendar?: Calendar) {
+    clearTransient()
+    setTargetId(calendar?.id ?? null)
     setEditor(mode)
-    setSharingOpen(false)
-    setConfirmDelete(false)
     setActionError(null)
-    setNotice('')
-    setName(mode === 'edit' && selected ? selected.name : '')
-    setColor(mode === 'edit' && selected ? selected.color : '#4285F4')
+    setName(mode === 'edit' && calendar ? calendar.name : '')
+    setColor(mode === 'edit' && calendar ? calendar.color : '#4285F4')
     setType(hasPersonal ? 'GROUP' : 'PERSONAL')
   }
+  function openPanel(next: Panel | 'delete', calendar: Calendar) {
+    clearTransient()
+    setTargetId(calendar.id)
+    setActionError((previous) => (previous?.status === 401 ? previous : null))
+    if (next === 'delete') setConfirmDelete(true)
+    else setPanel(next)
+  }
+  function toggleVisible(calendarId: string) {
+    setHiddenIds((previous) =>
+      previous.includes(calendarId)
+        ? previous.filter((id) => id !== calendarId)
+        : [...previous, calendarId],
+    )
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (mutation.current || expired || unavailable) return
@@ -191,16 +293,16 @@ export default function CalendarWorkspace({
       })
       return
     }
-    if (editor === 'edit' && selected?.currentUserRole !== 'OWNER') return
+    if (editor === 'edit' && target?.currentUserRole !== 'OWNER') return
     const controller = new AbortController()
     mutation.current = controller
     setBusy(true)
     setActionError(null)
     try {
       const calendar =
-        editor === 'edit' && selected
+        editor === 'edit' && target
           ? await calendarsApi.update(
-              selected.id,
+              target.id,
               { name: name.trim(), color },
               controller.signal,
             )
@@ -209,13 +311,13 @@ export default function CalendarWorkspace({
               controller.signal,
             )
       if (controller.signal.aborted) return
-      setCalendars((previous) => [
-        ...previous.filter((item) => item.id !== calendar.id),
-        calendar,
-      ])
-      setSelectedId(calendar.id)
-      setSharingOpen(false)
-      setNotice(editor === 'edit' ? 'Calendar updated.' : 'Calendar created.')
+      setCalendars((previous) =>
+        previous.some((item) => item.id === calendar.id)
+          ? previous.map((item) => (item.id === calendar.id ? calendar : item))
+          : [...previous, calendar],
+      )
+      setHiddenIds((previous) => previous.filter((id) => id !== calendar.id))
+      notify(editor === 'edit' ? 'Calendar updated.' : 'Calendar created.')
       setEditor(null)
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -233,8 +335,8 @@ export default function CalendarWorkspace({
   async function remove() {
     if (
       mutation.current ||
-      !selected ||
-      selected.currentUserRole !== 'OWNER' ||
+      !target ||
+      target.currentUserRole !== 'OWNER' ||
       expired ||
       unavailable
     )
@@ -244,15 +346,14 @@ export default function CalendarWorkspace({
     setBusy(true)
     setActionError(null)
     try {
-      await calendarsApi.delete(selected.id, controller.signal)
+      await calendarsApi.delete(target.id, controller.signal)
       if (controller.signal.aborted) return
-      const remaining = calendars.filter(
-        (calendar) => calendar.id !== selected.id,
+      setCalendars((previous) =>
+        previous.filter((calendar) => calendar.id !== target.id),
       )
-      setCalendars(remaining)
-      setSelectedId(remaining[0]?.id ?? null)
+      setHiddenIds((previous) => previous.filter((id) => id !== target.id))
       setConfirmDelete(false)
-      setNotice('Calendar deleted.')
+      notify('Calendar deleted.')
     } catch (error) {
       if (!controller.signal.aborted) {
         setActionError(failure(error))
@@ -268,12 +369,14 @@ export default function CalendarWorkspace({
   }
 
   async function removeEvent() {
+    const calendar = calendars.find(
+      (item) => item.id === eventToDelete?.calendarId,
+    )
     if (
       mutation.current ||
       !eventToDelete ||
-      !selected ||
-      eventToDelete.calendarId !== selected.id ||
-      selected.currentUserRole === 'VIEWER' ||
+      !calendar ||
+      !canWrite(calendar) ||
       expired ||
       unavailable
     )
@@ -290,7 +393,7 @@ export default function CalendarWorkspace({
       if (controller.signal.aborted) return
       setEventToDelete(null)
       setEventRevision((value) => value + 1)
-      setNotice('Event deleted.')
+      notify('Event deleted.')
     } catch (error) {
       if (controller.signal.aborted) return
       const status = error instanceof ApiError ? error.status : undefined
@@ -312,33 +415,39 @@ export default function CalendarWorkspace({
     }
   }
 
-  const canEditEvents = !!selected && selected.currentUserRole !== 'VIEWER'
-  const showSharing =
-    canEditEvents && !expired && !unavailable && !eventEditorOpen
-  const activeModal =
-    selected && eventToDelete?.calendarId === selected.id
-      ? 'event-delete'
-      : selected && confirmDelete && selected.currentUserRole === 'OWNER'
-        ? 'calendar-delete'
-        : editor
-          ? 'calendar-form'
-          : selected && eventEditorOpen
-            ? 'event-editor'
-            : null
+  const canCreateEvents = writableCalendars.length > 0
+  const eventActionsEnabled = canCreateEvents && !eventEditorOpen && !busy
+  const activeModal = eventToDelete
+    ? 'event-delete'
+    : target && confirmDelete && target.currentUserRole === 'OWNER'
+      ? 'calendar-delete'
+      : editor
+        ? 'calendar-form'
+        : eventCalendar && eventEditorOpen
+          ? 'event-editor'
+          : target && panel
+            ? panel
+            : calDavOpen
+              ? 'caldav'
+              : null
   // Show failures where the person is looking: inside an open dialog, otherwise above the calendar.
   const errorBanner = (loadError || actionError) && (
-    <div className="error" role="alert">
-      <p>{(loadError || actionError)?.message}</p>
-      {expired ? (
-        <button onClick={onLogin}>Sign in again</button>
-      ) : loadError ? (
-        <button onClick={refresh}>Retry loading calendars</button>
-      ) : unavailable ? (
-        <button disabled={busy} onClick={refresh}>
-          Refresh calendars to continue
-        </button>
-      ) : null}
-    </div>
+    <ErrorBar
+      className="workspace-error"
+      actions={
+        expired ? (
+          <Button onClick={onLogin}>Sign in again</Button>
+        ) : loadError ? (
+          <Button onClick={refresh}>Retry loading calendars</Button>
+        ) : unavailable ? (
+          <Button disabled={busy} onClick={refresh}>
+            Refresh calendars to continue
+          </Button>
+        ) : undefined
+      }
+    >
+      {(loadError || actionError)?.message}
+    </ErrorBar>
   )
   function closeCalendarForm() {
     setEditor(null)
@@ -348,6 +457,70 @@ export default function CalendarWorkspace({
     setConfirmDelete(false)
     setActionError((previous) => (previous?.status === 401 ? previous : null))
   }
+  function closePanel() {
+    setPanel(null)
+    setActionError((previous) => (previous?.status === 401 ? previous : null))
+  }
+
+  function menuItems(calendar: Calendar): MenuItem[] {
+    const blocked = busy || expired || unavailable
+    const owner = calendar.currentUserRole === 'OWNER'
+    const items: MenuItem[] = [
+      {
+        label: 'Export .ics',
+        icon: 'download',
+        disabled: blocked,
+        onSelect: () => openPanel('export', calendar),
+      },
+    ]
+    if (canWrite(calendar))
+      items.push({
+        label: owner ? 'Manage sharing' : 'View members',
+        icon: 'people',
+        disabled: blocked,
+        onSelect: () => openPanel('sharing', calendar),
+      })
+    if (owner)
+      items.push(
+        {
+          label: 'Subscription links',
+          icon: 'link',
+          disabled: blocked,
+          onSelect: () => openPanel('subscriptions', calendar),
+        },
+        {
+          label: 'Edit calendar',
+          icon: 'edit',
+          disabled: blocked,
+          onSelect: () => openEditor('edit', calendar),
+        },
+        {
+          label: 'Delete calendar',
+          icon: 'trash',
+          danger: true,
+          disabled: blocked,
+          onSelect: () => openPanel('delete', calendar),
+        },
+      )
+    else
+      items.push({
+        label: 'Leave calendar',
+        icon: 'logout',
+        danger: true,
+        disabled: blocked || loading,
+        onSelect: () => openPanel('leave', calendar),
+      })
+    return items
+  }
+
+  const displayCalendars: DisplayCalendar[] = visibleCalendars.map(
+    (calendar) => ({
+      id: calendar.id,
+      name: calendar.name,
+      color: calendar.color,
+      editable: canWrite(calendar),
+    }),
+  )
 
   return (
     <section
@@ -362,23 +535,19 @@ export default function CalendarWorkspace({
         inert={!sidebarOpen}
       >
         <div className="sidebar-inner">
-          {canEditEvents && (
-            <button
+          {canCreateEvents && (
+            <Button
               className="create-button"
+              size="large"
+              icon={<Icon name="add" size={20} />}
               disabled={busy || expired || unavailable || eventEditorOpen}
-              title="Create an event in the selected calendar"
-              onClick={() => openEventEditor(undefined, defaultSlot(focusDate))}
+              title="Create an event"
+              onClick={() => openNewEvent(defaultSlot(focusDate))}
             >
-              <Icon name="add" size={24} />
-              <span>New event</span>
-            </button>
+              New event
+            </Button>
           )}
           <MiniMonth value={focusDate} onChange={setFocusDate} />
-          <CalDavSettings
-            accessToken={accessToken}
-            disabled={expired}
-            onSessionExpired={handleSessionExpired}
-          />
           <div className="sidebar-invitations">
             <InvitationInbox
               accessToken={accessToken}
@@ -390,28 +559,31 @@ export default function CalendarWorkspace({
               onBusyChange={setBusy}
             />
           </div>
+          <Divider className="sidebar-divider" />
           <div className="sidebar-section-header">
-            <span>Calendars</span>
-            <button
-              className="icon-button small"
+            <Caption1Strong className="sidebar-section-title">
+              Calendars
+            </Caption1Strong>
+            <Button
+              appearance="subtle"
+              size="small"
+              icon={<Icon name="refresh" size={16} />}
               aria-label="Refresh calendars"
               title="Refresh calendars"
               disabled={loading || busy || expired || eventEditorOpen}
               onClick={refresh}
-            >
-              <Icon name="refresh" size={18} />
-            </button>
-            <button
-              className="icon-button small"
+            />
+            <Button
+              appearance="subtle"
+              size="small"
+              icon={<Icon name="add" size={16} />}
               aria-label="New calendar"
               title="New calendar"
               disabled={
                 loading || busy || !!loadError || expired || eventEditorOpen
               }
               onClick={() => openEditor('create')}
-            >
-              <Icon name="add" size={20} />
-            </button>
+            />
           </div>
           {!loading && !loadError && (
             <section className="calendar-list" aria-label="Your calendars">
@@ -423,53 +595,54 @@ export default function CalendarWorkspace({
                 )
                 return (
                   <div key={group} className="calendar-group">
-                    <h3>
+                    <Subtitle2 as="h3" className="calendar-group-title">
                       {group === 'OWNER' ? 'My calendars' : 'Shared with me'}
-                    </h3>
+                    </Subtitle2>
                     {members.map((calendar) => {
                       const typeLabel =
                         calendar.type === 'PERSONAL' ? 'Personal' : 'Group'
                       const role = calendar.currentUserRole.toLowerCase()
+                      const visible = !hiddenIds.includes(calendar.id)
                       return (
-                        <button
+                        <div
                           key={calendar.id}
-                          className="calendar-item"
+                          className="calendar-row"
                           style={
                             { '--item-color': calendar.color } as CSSProperties
                           }
-                          title={`${calendar.name} — ${typeLabel}, ${role}`}
-                          disabled={busy || expired || eventEditorOpen}
-                          aria-pressed={calendar.id === selectedId}
-                          onClick={() => {
-                            setSelectedId(calendar.id)
-                            setEventToDelete(null)
-                            setSharingOpen(false)
-                            setEditor(null)
-                            setConfirmDelete(false)
-                            setActionError((previous) =>
-                              previous?.status === 401 ? previous : null,
-                            )
-                            setNotice('')
-                          }}
                         >
-                          <span className="calendar-check" aria-hidden="true">
-                            <Icon name="check" size={14} />
-                          </span>
-                          <span className="calendar-item-name">
-                            {calendar.name}
-                          </span>{' '}
-                          <span className="sr-only">
-                            {typeLabel} · {role}
-                          </span>
-                        </button>
+                          <Checkbox
+                            className="calendar-item"
+                            title={`${visible ? 'Hide' : 'Show'} ${calendar.name} — ${typeLabel}, ${role}`}
+                            checked={visible}
+                            onChange={() => toggleVisible(calendar.id)}
+                            label={
+                              <>
+                                <span className="calendar-item-name">
+                                  {calendar.name}
+                                </span>{' '}
+                                <span className="sr-only">
+                                  {typeLabel} · {role}
+                                </span>
+                              </>
+                            }
+                          />
+                          <Menu
+                            label={`Options for ${calendar.name}`}
+                            triggerClassName="calendar-menu-button"
+                            trigger={<Icon name="moreVert" size={16} />}
+                            disabled={busy || eventEditorOpen}
+                            items={menuItems(calendar)}
+                          />
+                        </div>
                       )
                     })}
                     {!members.length && (
-                      <p className="muted">
+                      <Caption1 as="p" className="muted">
                         {group === 'OWNER'
                           ? 'No calendars yet.'
                           : 'No shared calendars yet.'}
-                      </p>
+                      </Caption1>
                     )}
                   </div>
                 )
@@ -489,110 +662,18 @@ export default function CalendarWorkspace({
       <div className="workspace-main">
         {!activeModal && errorBanner}
         {loading ? (
-          <p role="status" className="workspace-loading">
-            Loading calendars…
-          </p>
+          <div role="status" className="workspace-loading">
+            <Spinner size="small" label="Loading calendars…" />
+          </div>
         ) : (
           !loadError &&
-          (selected ? (
+          (calendars.length ? (
             <div className="calendar-pane">
-              <header className="calendar-header">
-                <span
-                  className="color-dot large"
-                  style={{ backgroundColor: selected.color }}
-                  aria-hidden="true"
-                />
-                <div className="calendar-heading">
-                  <h3 className="selected-title">{selected.name}</h3>
-                  <p className="calendar-meta">
-                    {selected.type === 'PERSONAL'
-                      ? 'Personal calendar'
-                      : 'Group calendar'}{' '}
-                    · Your role:{' '}
-                    <strong>{selected.currentUserRole.toLowerCase()}</strong>
-                    {selected.currentUserRole !== 'OWNER' && (
-                      <span>
-                        {' '}
-                        · Calendar settings are managed by its owner.
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <div className="calendar-header-actions">
-                  {selected.currentUserRole !== 'OWNER' && (
-                    <LeaveCalendar
-                      key={selected.id}
-                      accessToken={accessToken}
-                      calendarId={selected.id}
-                      name={selected.name}
-                      disabled={
-                        loading ||
-                        busy ||
-                        expired ||
-                        unavailable ||
-                        !!editor ||
-                        eventEditorOpen
-                      }
-                      onLeft={refresh}
-                      onBusyChange={setBusy}
-                      onSessionExpired={handleSessionExpired}
-                    />
-                  )}
-                  {showSharing && (
-                    <button
-                      className={`pill-button${sharingOpen ? ' is-active' : ''}`}
-                      aria-expanded={sharingOpen}
-                      aria-controls="sharing-panel"
-                      onClick={() => setSharingOpen((value) => !value)}
-                    >
-                      <Icon name="people" size={18} />
-                      {sharingOpen
-                        ? 'Close sharing'
-                        : selected.currentUserRole === 'OWNER'
-                          ? 'Manage sharing'
-                          : 'View members'}
-                    </button>
-                  )}
-                  {selected.currentUserRole === 'OWNER' && (
-                    <>
-                      <button
-                        className="icon-button"
-                        aria-label="Edit calendar"
-                        title="Edit calendar"
-                        disabled={
-                          busy || expired || unavailable || eventEditorOpen
-                        }
-                        onClick={() => openEditor('edit')}
-                      >
-                        <Icon name="edit" />
-                      </button>
-                      <button
-                        className="icon-button"
-                        aria-label="Delete calendar"
-                        title="Delete calendar"
-                        disabled={
-                          busy || expired || unavailable || eventEditorOpen
-                        }
-                        onClick={() => {
-                          setEventToDelete(null)
-                          setConfirmDelete(true)
-                          setActionError(null)
-                          setNotice('')
-                        }}
-                      >
-                        <Icon name="trash" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </header>
               <div className="calendar-body">
                 {!expired && !unavailable ? (
                   <CalendarDisplay
-                    key={selected.id}
                     accessToken={accessToken}
-                    calendarId={selected.id}
-                    color={selected.color}
+                    calendars={displayCalendars}
                     refreshKey={eventRevision}
                     onLogin={onLogin}
                     date={focusDate}
@@ -602,81 +683,52 @@ export default function CalendarWorkspace({
                     placeholder={
                       eventEditorOpen && !editingEventId ? slotDraft : null
                     }
+                    placeholderColor={draftCalendar?.color}
                     onSelectSlot={
-                      canEditEvents && !eventEditorOpen && !busy
-                        ? (slot) => openEventEditor(undefined, slot)
-                        : undefined
+                      eventActionsEnabled ? openNewEvent : undefined
                     }
                     onEdit={
-                      canEditEvents && !eventEditorOpen && !busy
-                        ? (eventId) => openEventEditor(eventId)
+                      eventActionsEnabled
+                        ? (eventId, calendarId) =>
+                            openEventEditor(calendarId, eventId)
                         : undefined
                     }
                     onDelete={
-                      canEditEvents && !eventEditorOpen && !busy
-                        ? (id, title) => {
-                            setEventToDelete({
-                              id,
-                              title,
-                              calendarId: selected.id,
-                            })
-                            setConfirmDelete(false)
-                            setSharingOpen(false)
+                      eventActionsEnabled
+                        ? (id, title, calendarId) => {
+                            clearTransient()
+                            setEventToDelete({ id, title, calendarId })
                             setActionError(null)
-                            setNotice('')
                           }
                         : undefined
                     }
                   />
                 ) : (
                   <div className="calendar-unavailable">
-                    <p className="muted">
-                      This calendar can’t be shown right now.
-                    </p>
+                    <Body1 as="p" className="muted">
+                      Your calendars can’t be shown right now.
+                    </Body1>
                   </div>
-                )}
-                {showSharing && sharingOpen && (
-                  <aside className="side-panel" id="sharing-panel">
-                    <SharingPanel
-                      key={selected.id}
-                      accessToken={accessToken}
-                      calendarId={selected.id}
-                      role={selected.currentUserRole}
-                      onSessionExpired={handleSessionExpired}
-                      onRefreshCalendars={refresh}
-                    />
-                  </aside>
                 )}
               </div>
-              {selected.currentUserRole === 'OWNER' &&
-                !expired &&
-                !unavailable && (
-                  <div className="calendar-footer-card">
-                    <CalendarSubscriptions
-                      key={`subscriptions-${selected.id}`}
-                      accessToken={accessToken}
-                      calendarId={selected.id}
-                    />
-                  </div>
-                )}
             </div>
           ) : (
             <div className="empty-state">
               <div className="empty-illustration" aria-hidden="true">
-                <Icon name="add" size={40} />
+                <Icon name="event" size={36} />
               </div>
-              <h3>Your plans start here</h3>
-              <p>
+              <Title3 as="h3">Your plans start here</Title3>
+              <Body1 as="p">
                 Create your first calendar to organize personal plans or a
                 group’s schedule.
-              </p>
-              <button
-                className="primary"
+              </Body1>
+              <Button
+                appearance="primary"
                 disabled={expired}
                 onClick={() => openEditor('create')}
               >
                 Create your first calendar
-              </button>
+              </Button>
             </div>
           ))
         )}
@@ -684,7 +736,6 @@ export default function CalendarWorkspace({
 
       {activeModal === 'calendar-form' && (
         <Modal label="Calendar settings">
-          {errorBanner}
           <form
             className="calendar-form"
             onSubmit={save}
@@ -692,125 +743,151 @@ export default function CalendarWorkspace({
               editor === 'create' ? 'Create calendar' : 'Edit calendar'
             }
           >
-            <h3 ref={formHeading} tabIndex={-1}>
-              {editor === 'create' ? 'Create a calendar' : 'Edit calendar'}
-            </h3>
-            <p className="muted">Choose a name and color to make it yours.</p>
-            <fieldset disabled={busy || expired || unavailable}>
-              <label htmlFor="calendar-name">Calendar name</label>
-              <input
-                id="calendar-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-                maxLength={255}
-                placeholder="e.g. Family plans"
-              />
-              {editor === 'create' && (
-                <>
-                  <label htmlFor="calendar-type">Calendar type</label>
-                  <select
-                    id="calendar-type"
-                    value={type}
-                    onChange={(event) =>
-                      setType(event.target.value as CalendarType)
+            <DialogBody>
+              <DialogTitle ref={formHeading} tabIndex={-1}>
+                {editor === 'create' ? 'Create a calendar' : 'Edit calendar'}
+              </DialogTitle>
+              <DialogContent className="dialog-stack">
+                {errorBanner}
+                <Caption1 as="p" className="muted">
+                  Choose a name and color to make it yours.
+                </Caption1>
+                <fieldset
+                  className="plain-fieldset dialog-stack"
+                  disabled={busy || expired || unavailable}
+                >
+                  <Field label="Calendar name">
+                    <Input
+                      id="calendar-name"
+                      required
+                      value={name}
+                      onChange={(_, data) => setName(data.value)}
+                      maxLength={255}
+                      placeholder="e.g. Family plans"
+                    />
+                  </Field>
+                  {editor === 'create' && (
+                    <Field
+                      label="Calendar type"
+                      hint={
+                        hasPersonal
+                          ? 'You already own a personal calendar. You can create more group calendars.'
+                          : 'One personal calendar per account. Group calendars can be shared when membership management is available.'
+                      }
+                    >
+                      <ChoiceDropdown
+                        id="calendar-type"
+                        value={type}
+                        onValueChange={(value) =>
+                          setType(value as CalendarType)
+                        }
+                        options={[
+                          {
+                            value: 'PERSONAL',
+                            label: 'Personal',
+                            disabled: hasPersonal,
+                          },
+                          { value: 'GROUP', label: 'Group' },
+                        ]}
+                      />
+                    </Field>
+                  )}
+                  <Field label="Calendar color">
+                    <Input
+                      id="calendar-color"
+                      required
+                      value={color}
+                      onChange={(_, data) => setColor(data.value)}
+                      pattern="#[0-9a-fA-F]{6}"
+                      maxLength={7}
+                      contentBefore={
+                        <span
+                          className="color-dot"
+                          aria-hidden="true"
+                          style={{
+                            backgroundColor: /^#[0-9a-fA-F]{6}$/.test(color)
+                              ? color
+                              : 'transparent',
+                          }}
+                        />
+                      }
+                    />
+                  </Field>
+                  <SwatchPicker
+                    aria-label="Suggested colors"
+                    layout="row"
+                    shape="circular"
+                    size="small"
+                    className="color-swatches"
+                    selectedValue={
+                      SWATCHES.find(
+                        ([swatch]) =>
+                          swatch.toLowerCase() === color.toLowerCase(),
+                      )?.[0] ?? ''
+                    }
+                    onSelectionChange={(_, data) =>
+                      setColor(data.selectedValue)
                     }
                   >
-                    <option value="PERSONAL" disabled={hasPersonal}>
-                      Personal
-                    </option>
-                    <option value="GROUP">Group</option>
-                  </select>
-                  <p className="muted">
-                    {hasPersonal
-                      ? 'You already own a personal calendar. You can create more group calendars.'
-                      : 'One personal calendar per account. Group calendars can be shared when membership management is available.'}
-                  </p>
-                </>
-              )}
-              <label htmlFor="calendar-color">Calendar color</label>
-              <div className="color-input">
-                <span
-                  className="color-dot large"
-                  aria-hidden="true"
-                  style={{
-                    backgroundColor: /^#[0-9a-fA-F]{6}$/.test(color)
-                      ? color
-                      : 'transparent',
-                  }}
-                />
-                <input
-                  id="calendar-color"
-                  value={color}
-                  onChange={(event) => setColor(event.target.value)}
-                  required
-                  pattern="#[0-9a-fA-F]{6}"
-                  maxLength={7}
-                />
-              </div>
-              <div
-                className="color-swatches"
-                role="group"
-                aria-label="Suggested colors"
-              >
-                {SWATCHES.map(([swatch, label]) => (
-                  <button
-                    type="button"
-                    key={swatch}
-                    className="color-swatch"
-                    style={{ backgroundColor: swatch }}
-                    aria-label={label}
-                    title={label}
-                    aria-pressed={color.toLowerCase() === swatch.toLowerCase()}
-                    onClick={() => setColor(swatch)}
-                  />
-                ))}
-              </div>
-            </fieldset>
-            <div className="actions dialog-actions">
-              <button type="button" disabled={busy} onClick={closeCalendarForm}>
-                Cancel
-              </button>
-              <button
-                className="primary"
-                type="submit"
-                disabled={busy || expired || unavailable}
-              >
-                {busy ? 'Saving…' : 'Save calendar'}
-              </button>
-            </div>
+                    {SWATCHES.map(([swatch, label]) => (
+                      <ColorSwatch
+                        key={swatch}
+                        value={swatch}
+                        color={swatch}
+                        aria-label={label}
+                        title={label}
+                      />
+                    ))}
+                  </SwatchPicker>
+                </fieldset>
+              </DialogContent>
+              <DialogActions>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={closeCalendarForm}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  appearance="primary"
+                  type="submit"
+                  disabled={busy || expired || unavailable}
+                >
+                  {busy ? 'Saving…' : 'Save calendar'}
+                </Button>
+              </DialogActions>
+            </DialogBody>
           </form>
         </Modal>
       )}
 
-      {activeModal === 'calendar-delete' && selected && (
+      {activeModal === 'calendar-delete' && target && (
         <Modal
           label="Calendar deletion"
           onDismiss={busy ? undefined : keepCalendar}
         >
-          {errorBanner}
-          <section
-            className="delete-confirm"
-            aria-label="Confirm calendar deletion"
-          >
-            <h4>Delete {selected.name}?</h4>
-            <p>
-              This calendar will be removed from your workspace and will no
-              longer be available to its members.
-            </p>
-            <div className="actions dialog-actions">
-              <button disabled={busy} onClick={keepCalendar}>
+          <DialogBody aria-label="Confirm calendar deletion">
+            <DialogTitle>Delete {target.name}?</DialogTitle>
+            <DialogContent className="dialog-stack">
+              {errorBanner}
+              <Body1 as="p">
+                This calendar will be removed from your workspace and will no
+                longer be available to its members.
+              </Body1>
+            </DialogContent>
+            <DialogActions>
+              <Button disabled={busy} onClick={keepCalendar}>
                 Keep calendar
-              </button>
-              <button
-                className="danger"
+              </Button>
+              <DangerButton
                 disabled={busy || expired || unavailable}
                 onClick={remove}
               >
                 {busy ? 'Deleting…' : 'Confirm delete'}
-              </button>
-            </div>
-          </section>
+              </DangerButton>
+            </DialogActions>
+          </DialogBody>
         </Modal>
       )}
 
@@ -819,43 +896,51 @@ export default function CalendarWorkspace({
           label="Event deletion"
           onDismiss={busy ? undefined : () => setEventToDelete(null)}
         >
-          {errorBanner}
-          <section
-            className="delete-confirm"
-            aria-label="Delete event confirmation"
-          >
-            <h4>Delete event?</h4>
-            <p>Delete “{eventToDelete.title}” from this calendar?</p>
-            <div className="actions dialog-actions">
-              <button disabled={busy} onClick={() => setEventToDelete(null)}>
+          <DialogBody aria-label="Delete event confirmation">
+            <DialogTitle>Delete event?</DialogTitle>
+            <DialogContent className="dialog-stack">
+              {errorBanner}
+              <Body1 as="p">
+                Delete “{eventToDelete.title}” from{' '}
+                {calendars.find((item) => item.id === eventToDelete.calendarId)
+                  ?.name ?? 'this calendar'}
+                ?
+              </Body1>
+            </DialogContent>
+            <DialogActions>
+              <Button disabled={busy} onClick={() => setEventToDelete(null)}>
                 Keep event
-              </button>
-              <button
-                className="danger"
+              </Button>
+              <DangerButton
                 disabled={busy || expired || unavailable}
                 onClick={removeEvent}
               >
                 {busy ? 'Deleting event…' : 'Confirm delete event'}
-              </button>
-            </div>
-          </section>
+              </DangerButton>
+            </DialogActions>
+          </DialogBody>
         </Modal>
       )}
 
-      {activeModal === 'event-editor' && selected && (
+      {activeModal === 'event-editor' && eventCalendar && (
         <Modal label="Event editor" size="large">
           {errorBanner}
           <EventEditor
-            key={`event-editor-${selected.id}-${editingEventId ?? 'new'}`}
-            calendar={selected}
+            key={`event-editor-${editingEventId ?? 'new'}`}
+            calendar={eventCalendar}
+            calendarOptions={editingEventId ? undefined : writableCalendars}
+            onCalendarChange={setEventCalendarId}
             accessToken={accessToken}
             eventId={editingEventId}
             initialSlot={slotDraft ?? undefined}
             onCancel={closeEventEditor}
             onCreated={() => {
               closeEventEditor()
+              setHiddenIds((previous) =>
+                previous.filter((id) => id !== eventCalendar.id),
+              )
               setEventRevision((value) => value + 1)
-              setNotice(editingEventId ? 'Event updated.' : 'Event created.')
+              notify(editingEventId ? 'Event updated.' : 'Event created.')
             }}
             onSessionExpired={handleSessionExpired}
             onRefreshCalendars={refresh}
@@ -863,12 +948,154 @@ export default function CalendarWorkspace({
         </Modal>
       )}
 
-      {notice && (
-        <p role="status" className="snackbar">
-          {notice}
-        </p>
+      {activeModal === 'sharing' && target && (
+        <Modal
+          label={`Sharing for ${target.name}`}
+          size="large"
+          onDismiss={closePanel}
+        >
+          <DialogBody>
+            <DialogTitle>
+              <CalendarEyebrow name={target.name} color={target.color} />
+              Sharing
+            </DialogTitle>
+            <DialogContent className="dialog-stack">
+              {errorBanner}
+              {!expired && !unavailable && (
+                <SharingPanel
+                  key={target.id}
+                  accessToken={accessToken}
+                  calendarId={target.id}
+                  role={target.currentUserRole}
+                  onSessionExpired={handleSessionExpired}
+                  onRefreshCalendars={refresh}
+                />
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={closePanel}>Done</Button>
+            </DialogActions>
+          </DialogBody>
+        </Modal>
       )}
+
+      {activeModal === 'subscriptions' && target && (
+        <Modal
+          label={`Subscription links for ${target.name}`}
+          onDismiss={closePanel}
+        >
+          <DialogBody>
+            <DialogTitle>
+              <CalendarEyebrow name={target.name} color={target.color} />
+              Subscription links
+            </DialogTitle>
+            <DialogContent className="dialog-section">
+              <CalendarSubscriptions
+                key={target.id}
+                accessToken={accessToken}
+                calendarId={target.id}
+                embedded
+              />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={closePanel}>Done</Button>
+            </DialogActions>
+          </DialogBody>
+        </Modal>
+      )}
+
+      {activeModal === 'export' && target && (
+        <Modal label={`Export ${target.name}`} onDismiss={closePanel}>
+          <DialogBody>
+            <DialogTitle>
+              <CalendarEyebrow name={target.name} color={target.color} />
+              Export calendar
+            </DialogTitle>
+            <DialogContent>
+              <CalendarExport
+                key={`${target.id}:${eventRevision}`}
+                accessToken={accessToken}
+                calendarId={target.id}
+                range={visibleRange(focusDate, calendarView)}
+                disabled={expired || unavailable}
+                onLogin={onLogin}
+              />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={closePanel}>Done</Button>
+            </DialogActions>
+          </DialogBody>
+        </Modal>
+      )}
+
+      {activeModal === 'leave' && target && (
+        <Modal
+          label={`Leave ${target.name}`}
+          onDismiss={busy ? undefined : closePanel}
+        >
+          <DialogBody>
+            <DialogTitle>Leave calendar?</DialogTitle>
+            <DialogContent className="dialog-stack">
+              {errorBanner}
+              <LeaveCalendar
+                key={target.id}
+                accessToken={accessToken}
+                calendarId={target.id}
+                name={target.name}
+                disabled={loading || busy || expired || unavailable}
+                onLeft={() => {
+                  refresh()
+                  notify(`You left ${target.name}.`)
+                }}
+                onBusyChange={setBusy}
+                onSessionExpired={handleSessionExpired}
+                startConfirming
+                onCancel={closePanel}
+              />
+            </DialogContent>
+          </DialogBody>
+        </Modal>
+      )}
+
+      {activeModal === 'caldav' && (
+        <Modal
+          label="Connect a calendar app"
+          size="large"
+          onDismiss={onCalDavClose}
+        >
+          <DialogBody>
+            <DialogContent className="dialog-section dialog-stack">
+              {errorBanner}
+              <CalDavSettings
+                accessToken={accessToken}
+                disabled={expired}
+                onSessionExpired={handleSessionExpired}
+                embedded
+              />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onCalDavClose}>Done</Button>
+            </DialogActions>
+          </DialogBody>
+        </Modal>
+      )}
+
+      <Toaster toasterId={toasterId} position="bottom" />
     </section>
+  )
+}
+
+/** The calendar a dialog is about, shown above the dialog's title. */
+function CalendarEyebrow({ name, color }: { name: string; color: string }) {
+  return (
+    <Caption1 className="dialog-eyebrow">
+      <span
+        className="color-dot"
+        style={{ backgroundColor: color }}
+        aria-hidden="true"
+      />
+      {name}
+    </Caption1>
   )
 }
 

@@ -1,4 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
+import {
+  Body1Strong,
+  Button,
+  Caption1,
+  Card,
+  MessageBar,
+  MessageBarActions,
+  MessageBarBody,
+  Spinner,
+  Subtitle2,
+} from '@fluentui/react-components'
+import Icon from './Icons'
+import { DangerButton, ErrorBar, NoticeBar } from './ui'
 import { api, ApiError } from '../lib/api'
 import type { MemberRole, Membership } from '../lib/api/sharing'
 
@@ -114,8 +127,11 @@ export default function InvitationInbox({
 
   return (
     <section aria-label="Calendar invitations" aria-busy={busy}>
-      <button
+      <Button
         type="button"
+        appearance={open ? 'secondary' : 'subtle'}
+        className="inbox-toggle"
+        icon={<Icon name="people" size={16} />}
         disabled={disabled || busy}
         aria-expanded={open}
         onClick={() => {
@@ -124,63 +140,91 @@ export default function InvitationInbox({
         }}
       >
         Invitations
-      </button>
+      </Button>
       {open && (
-        <div>
-          <h3>Pending invitations</h3>
-          {error && <p role="alert">{error}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {busy && <p role="status">Updating invitations...</p>}
-          <button
+        <Card className="inbox-card" size="small">
+          <Subtitle2 as="h3">Pending invitations</Subtitle2>
+          {error && <ErrorBar>{error}</ErrorBar>}
+          {notice && <NoticeBar>{notice}</NoticeBar>}
+          {busy && (
+            <div role="status">
+              <Spinner size="extra-tiny" label="Updating invitations..." />
+            </div>
+          )}
+          <Button
             type="button"
+            size="small"
+            icon={<Icon name="refresh" size={12} />}
             disabled={disabled || busy}
             onClick={() => void load()}
           >
             Refresh invitations
-          </button>
-          {invitations?.length === 0 && <p>No pending invitations.</p>}
+          </Button>
+          {invitations?.length === 0 && (
+            <Caption1 as="p" className="muted">
+              No pending invitations.
+            </Caption1>
+          )}
           {!!invitations?.length && (
             <ul>
               {invitations.map((invitation) => (
                 <li key={invitation.calendarId}>
-                  <span>
+                  <Body1Strong>
                     {invitation.calendarName} - {invitation.role.toLowerCase()}
-                  </span>{' '}
-                  <button
-                    type="button"
-                    disabled={disabled || busy}
-                    aria-label={`Accept invitation to ${invitation.calendarName}`}
-                    onClick={() => void accept(invitation)}
-                  >
-                    Accept invitation
-                  </button>
-                  <button
-                    type="button"
-                    disabled={disabled || busy}
-                    aria-label={`Decline invitation to ${invitation.calendarName}`}
-                    onClick={() => setDeclining(invitation)}
-                  >
-                    Decline invitation
-                  </button>
+                  </Body1Strong>{' '}
+                  <div className="inbox-actions">
+                    <Button
+                      type="button"
+                      size="small"
+                      appearance="primary"
+                      disabled={disabled || busy}
+                      aria-label={`Accept invitation to ${invitation.calendarName}`}
+                      onClick={() => void accept(invitation)}
+                    >
+                      Accept invitation
+                    </Button>
+                    <Button
+                      type="button"
+                      size="small"
+                      disabled={disabled || busy}
+                      aria-label={`Decline invitation to ${invitation.calendarName}`}
+                      onClick={() => setDeclining(invitation)}
+                    >
+                      Decline invitation
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
           )}
           {declining && (
-            <section aria-label="Confirm invitation decline">
-              <p>Decline the invitation to {declining.calendarName}?</p>
-              <button
-                disabled={disabled || busy}
-                onClick={() => void decline(declining)}
-              >
-                Confirm decline
-              </button>
-              <button disabled={busy} onClick={() => setDeclining(null)}>
-                Keep invitation
-              </button>
-            </section>
+            <MessageBar
+              intent="warning"
+              layout="multiline"
+              aria-label="Confirm invitation decline"
+            >
+              <MessageBarBody>
+                Decline the invitation to {declining.calendarName}?
+              </MessageBarBody>
+              <MessageBarActions>
+                <DangerButton
+                  size="small"
+                  disabled={disabled || busy}
+                  onClick={() => void decline(declining)}
+                >
+                  Confirm decline
+                </DangerButton>
+                <Button
+                  size="small"
+                  disabled={busy}
+                  onClick={() => setDeclining(null)}
+                >
+                  Keep invitation
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
           )}
-        </div>
+        </Card>
       )}
     </section>
   )

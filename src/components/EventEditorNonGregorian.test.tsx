@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import EventEditor from './EventEditor'
 import type { CalendarSystem } from '../lib/api/events'
+import { chooseOption, selectedOption } from '../test-utils/fluent'
 const calendar = {
   id: 'cal',
   name: 'Cultural dates',
@@ -44,16 +45,18 @@ function mount(eventId?: string) {
     ...callbacks,
   }
 }
-function date(label: string, year: number, month: number, day: number) {
+async function date(label: string, year: number, month: number, day: number) {
   fireEvent.change(screen.getByLabelText(`${label} year`), {
     target: { value: String(year) },
   })
-  fireEvent.change(screen.getByLabelText(`${label} month`), {
-    target: { value: String(month) },
-  })
+  await chooseOption(`${label} month`, new RegExp(`^${month} · `))
   fireEvent.change(screen.getByLabelText(`${label} day`), {
     target: { value: String(day) },
   })
+}
+const SYSTEM_LABELS: Record<string, string> = {
+  HIJRI: 'Hijri (Umm al-Qura)',
+  MALAYALAM: 'Malayalam (Kollam)',
 }
 beforeEach(() => vi.stubGlobal('fetch', fetcher))
 afterEach(() => {
@@ -81,14 +84,16 @@ it.each(['HIJRI', 'MALAYALAM'] as const)(
       .mockResolvedValueOnce(json({ id: 'saved', sourceSystem }, 201))
     const view = mount()
     await userEvent.type(screen.getByLabelText('Event title'), 'Festival')
-    await userEvent.selectOptions(
-      screen.getByLabelText('Calendar system'),
-      sourceSystem,
-    )
+    await chooseOption('Calendar system', SYSTEM_LABELS[sourceSystem])
     await userEvent.click(screen.getByLabelText('All-day event'))
-    date('Start date', sourceStart.year, sourceStart.month, sourceStart.day)
-    await userEvent.selectOptions(screen.getByLabelText('Repeat'), 'MONTHLY')
-    date(
+    await date(
+      'Start date',
+      sourceStart.year,
+      sourceStart.month,
+      sourceStart.day,
+    )
+    await chooseOption('Repeat', 'Monthly')
+    await date(
       'Repeat until (inclusive)',
       sourceStart.year + 1,
       sourceStart.month,
@@ -151,9 +156,7 @@ it.each(['HIJRI', 'MALAYALAM'] as const)(
         (screen.getByLabelText('Event title') as HTMLInputElement).value,
       ).toBe('Original'),
     )
-    expect(
-      (screen.getByLabelText('Calendar system') as HTMLSelectElement).value,
-    ).toBe(sourceSystem)
+    expect(selectedOption('Calendar system')).toBe(SYSTEM_LABELS[sourceSystem])
     expect(
       (screen.getByLabelText('Start date year') as HTMLInputElement).value,
     ).toBe(String(original.sourceStart.year))
@@ -180,15 +183,12 @@ it('clears dates and invalidates a pending preview when the source calendar chan
   )
   mount()
   await userEvent.type(screen.getByLabelText('Event title'), 'Plans')
-  await userEvent.selectOptions(screen.getByLabelText('Repeat'), 'MONTHLY')
+  await chooseOption('Repeat', 'Monthly')
   await userEvent.click(
     screen.getByRole('button', { name: 'Preview recurrence' }),
   )
   const signal = fetcher.mock.calls[0][1].signal as AbortSignal
-  await userEvent.selectOptions(
-    screen.getByLabelText('Calendar system'),
-    'HIJRI',
-  )
+  await chooseOption('Calendar system', 'Hijri (Umm al-Qura)')
   expect(signal.aborted).toBe(true)
   expect(
     (screen.getByLabelText('Start date year') as HTMLInputElement).value,
@@ -212,12 +212,9 @@ it('preserves an invalid source date and displays server field validation', asyn
   )
   mount()
   await userEvent.type(screen.getByLabelText('Event title'), 'Holiday')
-  await userEvent.selectOptions(
-    screen.getByLabelText('Calendar system'),
-    'HIJRI',
-  )
+  await chooseOption('Calendar system', 'Hijri (Umm al-Qura)')
   await userEvent.click(screen.getByLabelText('All-day event'))
-  date('Start date', 1445, 2, 30)
+  await date('Start date', 1445, 2, 30)
   await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
   await screen.findByText('This Umm al-Qura month has only 29 days.')
   expect(

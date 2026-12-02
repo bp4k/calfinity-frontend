@@ -1,4 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Button,
+  Caption1,
+  Spinner,
+  Subtitle2,
+} from '@fluentui/react-components'
+import Icon from './Icons'
+import { ErrorBar, NoticeBar } from './ui'
 import { api, ApiError } from '../lib/api'
 import { exportCalendar, saveCalendarFile } from '../lib/api/calendar-export'
 import type { ExportRange } from '../lib/api/calendar-export'
@@ -79,43 +91,58 @@ export default function CalendarExport({
     <section className="calendar-export" aria-label="Export calendar">
       <div className="export-header">
         <div>
-          <h4>Take your calendar with you</h4>
-          <p>
+          <Subtitle2 as="h4">Take your calendar with you</Subtitle2>
+          <Caption1 as="p" className="muted">
             Download a one-time .ics file for the loaded range. Future changes
             will not sync automatically.
-          </p>
+          </Caption1>
         </div>
-        <button
+        <Button
+          appearance="primary"
+          icon={
+            busy ? <Spinner size="tiny" /> : <Icon name="download" size={16} />
+          }
           onClick={() => void download()}
           disabled={disabled || busy || blocked}
         >
           {busy ? 'Preparing export…' : 'Export .ics'}
-        </button>
+        </Button>
       </div>
-      <details>
-        <summary>What’s included?</summary>
-        <p>
-          All events overlapping the loaded range, including adjacent days in
-          month view. Import the file into another calendar app.
-        </p>
-        <p>
-          From {new Date(range.start).toLocaleString()} to{' '}
-          {new Date(range.end).toLocaleString()} (end exclusive). Times use your
-          browser’s time zone.
-        </p>
-      </details>
-      {busy && <p role="status">Preparing your calendar file…</p>}
+      <Accordion collapsible className="export-details">
+        <AccordionItem value="included">
+          <AccordionHeader size="small">What’s included?</AccordionHeader>
+          <AccordionPanel>
+            <Caption1 as="p">
+              All events overlapping the loaded range, including adjacent days
+              in month view. Import the file into another calendar app.
+            </Caption1>
+            <Caption1 as="p">
+              From {new Date(range.start).toLocaleString()} to{' '}
+              {new Date(range.end).toLocaleString()} (end exclusive). Times use
+              your browser’s time zone.
+            </Caption1>
+          </AccordionPanel>
+        </AccordionItem>
+      </Accordion>
+      {busy && (
+        <div role="status">
+          <Spinner size="extra-tiny" label="Preparing your calendar file…" />
+        </div>
+      )}
       {downloaded && (
-        <p role="status">
+        <NoticeBar>
           Download requested. You can import the .ics file into your calendar
           app.
-        </p>
+        </NoticeBar>
       )}
       {error && (
-        <div role="alert" className="error">
-          <p>{error}</p>
-          {expired && <button onClick={onLogin}>Sign in to export</button>}
-        </div>
+        <ErrorBar
+          actions={
+            expired && <Button onClick={onLogin}>Sign in to export</Button>
+          }
+        >
+          {error}
+        </ErrorBar>
       )}
     </section>
   )

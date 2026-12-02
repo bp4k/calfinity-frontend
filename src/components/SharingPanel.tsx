@@ -1,5 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import {
+  Button,
+  Caption1,
+  Field,
+  Input,
+  MessageBar,
+  MessageBarActions,
+  MessageBarBody,
+  MessageBarTitle,
+  Persona,
+  Spinner,
+  Subtitle1,
+} from '@fluentui/react-components'
+import Icon from './Icons'
+import { ChoiceDropdown, DangerButton, ErrorBar, NoticeBar } from './ui'
+import type { ChoiceOption } from './ui'
+
+const ROLE_OPTIONS: ChoiceOption[] = [
+  { value: 'EDITOR', label: 'Editor' },
+  { value: 'VIEWER', label: 'Viewer' },
+]
 import { api, ApiError } from '../lib/api'
 import type { CalendarRole } from '../lib/api/calendars'
 import { createSharingApi } from '../lib/api/sharing'
@@ -179,75 +200,78 @@ export default function SharingPanel({
     >
       <header className="sharing-header">
         <div>
-          <h4>People & access</h4>
-          <p>
+          <Subtitle1 as="h4">People & access</Subtitle1>
+          <Caption1 as="p" className="muted">
             {canManage
               ? 'Invite people and manage their access to this calendar.'
               : 'Only the calendar owner can invite people or change access.'}
-          </p>
+          </Caption1>
         </div>
-        <button disabled={loading || busy || blocked} onClick={reloadMembers}>
+        <Button
+          size="small"
+          icon={<Icon name="refresh" size={14} />}
+          disabled={loading || busy || blocked}
+          onClick={reloadMembers}
+        >
           Reload members
-        </button>
+        </Button>
       </header>
       {error && (
-        <div role="alert" className="error">
-          <p>{error.message}</p>
-          {blocked ? (
-            <button onClick={onRefreshCalendars}>Refresh calendars</button>
-          ) : loadFailed ? (
-            <button onClick={reloadMembers}>Retry loading members</button>
-          ) : null}
-        </div>
+        <ErrorBar
+          actions={
+            blocked ? (
+              <Button onClick={onRefreshCalendars}>Refresh calendars</Button>
+            ) : loadFailed ? (
+              <Button onClick={reloadMembers}>Retry loading members</Button>
+            ) : undefined
+          }
+        >
+          {error.message}
+        </ErrorBar>
       )}
-      {notice && (
-        <p role="status" className="notice">
-          {notice}
-        </p>
-      )}
+      {notice && <NoticeBar>{notice}</NoticeBar>}
       {loading ? (
-        <p role="status">Loading members…</p>
+        <div role="status">
+          <Spinner size="tiny" label="Loading members…" />
+        </div>
       ) : (
         !loadFailed && (
           <>
             <ul className="member-list" aria-label="Calendar members">
               {members.map((member) => (
                 <li key={member.userId}>
-                  <div className="member-identity">
-                    <span className="eyebrow">Email</span>
-                    <strong>{member.email || 'Email unavailable'}</strong>
-                    <span>
-                      {member.role.toLowerCase()} ·{' '}
-                      {member.status === 'PENDING'
+                  <Persona
+                    className="member-identity"
+                    size="medium"
+                    name={member.email || 'Email unavailable'}
+                    secondaryText={`${member.role.toLowerCase()} · ${
+                      member.status === 'PENDING'
                         ? 'Pending invitation'
-                        : 'Active'}
-                    </span>
-                  </div>
+                        : 'Active'
+                    }`}
+                    avatar={{ color: 'colorful', 'aria-hidden': true }}
+                  />
                   {canManage && member.role !== 'OWNER' && (
-                    <div className="actions">
-                      <label className="member-role">
-                        Role
-                        <select
-                          aria-label={`Role for ${member.email || 'Email unavailable'}`}
-                          disabled={busy || blocked}
-                          value={member.role}
-                          onChange={(event) => {
-                            const nextRole = event.target.value as MemberRole
-                            void mutate('change', (signal) =>
-                              sharing.changeRole(
-                                member.userId,
-                                nextRole,
-                                signal,
-                              ),
-                            )
-                          }}
-                        >
-                          <option value="EDITOR">Editor</option>
-                          <option value="VIEWER">Viewer</option>
-                        </select>
-                      </label>
-                      <button
-                        className="danger"
+                    <div className="actions member-actions">
+                      <ChoiceDropdown
+                        className="member-role"
+                        size="small"
+                        aria-label={`Role for ${member.email || 'Email unavailable'}`}
+                        disabled={busy || blocked}
+                        value={member.role}
+                        onValueChange={(value) => {
+                          const nextRole = value as MemberRole
+                          void mutate('change', (signal) =>
+                            sharing.changeRole(member.userId, nextRole, signal),
+                          )
+                        }}
+                        options={ROLE_OPTIONS}
+                      />
+                      <Button
+                        size="small"
+                        appearance="subtle"
+                        className="danger-text"
+                        icon={<Icon name="trash" size={14} />}
                         aria-label={`${member.status === 'PENDING' ? 'Revoke invitation' : 'Remove member'} ${member.email || 'Email unavailable'}`}
                         disabled={busy || blocked}
                         onClick={() => {
@@ -258,33 +282,36 @@ export default function SharingPanel({
                         {member.status === 'PENDING'
                           ? 'Revoke invitation'
                           : 'Remove member'}
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </li>
               ))}
             </ul>
             {!members.some((member) => member.role !== 'OWNER') && (
-              <p className="muted">No other members yet.</p>
+              <Caption1 as="p" className="muted">
+                No other members yet.
+              </Caption1>
             )}
             {confirm && (
-              <section
+              <MessageBar
+                intent="warning"
+                layout="multiline"
                 className="delete-confirm"
                 aria-label="Confirm member removal"
               >
-                <h4>
-                  {confirm.status === 'PENDING'
-                    ? 'Revoke invitation'
-                    : 'Remove member'}
-                  ?
-                </h4>
-                <p>
+                <MessageBarBody>
+                  <MessageBarTitle>
+                    {confirm.status === 'PENDING'
+                      ? 'Revoke invitation'
+                      : 'Remove member'}
+                    ?
+                  </MessageBarTitle>
                   {confirm.email || 'This member'} will no longer have access or
                   a pending invitation to this calendar.
-                </p>
-                <div className="actions">
-                  <button
-                    className="danger"
+                </MessageBarBody>
+                <MessageBarActions>
+                  <DangerButton
                     disabled={busy || blocked}
                     onClick={() =>
                       void mutate(
@@ -295,51 +322,59 @@ export default function SharingPanel({
                     }
                   >
                     Confirm removal
-                  </button>
-                  <button disabled={busy} onClick={() => setConfirm(null)}>
+                  </DangerButton>
+                  <Button disabled={busy} onClick={() => setConfirm(null)}>
                     Keep member
-                  </button>
-                </div>
-              </section>
+                  </Button>
+                </MessageBarActions>
+              </MessageBar>
             )}
             {canManage && (
-              <form onSubmit={invite} aria-label="Invite member">
-                <h4>Invite someone</h4>
-                <p>
+              <form
+                onSubmit={invite}
+                aria-label="Invite member"
+                className="invite-form"
+              >
+                <Subtitle1 as="h4">Invite someone</Subtitle1>
+                <Caption1 as="p" className="muted">
                   People must have signed in to Calfinity before they can be
                   invited. Invitations remain pending until the recipient
                   accepts.
-                </p>
-                <fieldset disabled={busy || blocked}>
-                  <label htmlFor="invite-email">Email address</label>
-                  <input
-                    id="invite-email"
-                    type="email"
-                    required
-                    maxLength={254}
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    autoComplete="email"
-                  />
-                  <label htmlFor="invite-role">Invitation role</label>
-                  <select
-                    id="invite-role"
-                    value={inviteRole}
-                    onChange={(event) =>
-                      setInviteRole(event.target.value as MemberRole)
-                    }
-                  >
-                    <option value="VIEWER">Viewer</option>
-                    <option value="EDITOR">Editor</option>
-                  </select>
+                </Caption1>
+                <fieldset
+                  className="plain-fieldset invite-fields"
+                  disabled={busy || blocked}
+                >
+                  <Field label="Email address">
+                    <Input
+                      id="invite-email"
+                      required
+                      type="email"
+                      maxLength={254}
+                      value={email}
+                      onChange={(_, data) => setEmail(data.value)}
+                      autoComplete="email"
+                      contentBefore={<Icon name="people" size={14} />}
+                    />
+                  </Field>
+                  <Field label="Invitation role">
+                    <ChoiceDropdown
+                      id="invite-role"
+                      value={inviteRole}
+                      onValueChange={(value) =>
+                        setInviteRole(value as MemberRole)
+                      }
+                      options={[...ROLE_OPTIONS].reverse()}
+                    />
+                  </Field>
                 </fieldset>
-                <button
-                  className="primary"
+                <Button
+                  appearance="primary"
                   disabled={busy || blocked}
                   type="submit"
                 >
                   {busy ? 'Updating members…' : 'Invite member'}
-                </button>
+                </Button>
               </form>
             )}
           </>

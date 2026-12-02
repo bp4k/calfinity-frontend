@@ -10,6 +10,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import CalendarWorkspace from './CalendarWorkspace'
+import { selectedOption } from '../test-utils/fluent'
 import type { Calendar } from '../lib/api/calendars'
 const owner: Calendar = {
   id: 'one',
@@ -39,6 +40,25 @@ function mount() {
   )
   return { ...view, onLogin }
 }
+async function openCalendarMenu(calendarName: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: `Options for ${calendarName}` }),
+  )
+  return screen.getAllByRole('menuitem').map((item) => item.textContent ?? '')
+}
+async function chooseCalendarAction(calendarName: string, action: string) {
+  await openCalendarMenu(calendarName)
+  await userEvent.click(screen.getByRole('menuitem', { name: action }))
+}
+function memoryStorage() {
+  const stored = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key),
+  })
+  return stored
+}
 beforeEach(() =>
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
     String(input).includes('/occurrences?')
@@ -51,7 +71,13 @@ afterEach(() => {
   vi.resetAllMocks()
   vi.unstubAllGlobals()
 })
-it('loads owned/shared calendars and hides settings for viewers and editors', async () => {
+it('shows every calendar at once and limits calendar actions by role', async () => {
+  const occurrences: string[] = []
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).includes('/occurrences?')) return fetcher(input, init)
+    occurrences.push(String(input))
+    return Promise.resolve(json([]))
+  })
   fetcher.mockResolvedValue(
     json([
       owner,
@@ -61,19 +87,98 @@ it('loads owned/shared calendars and hides settings for viewers and editors', as
   )
   mount()
   expect(screen.getByText('Loading calendars…')).toBeTruthy()
-  await screen.findByRole('heading', { name: owner.name })
+  for (const name of ['Personal plans', 'Family', 'Study'])
+    expect(
+      (
+        (await screen.findByRole('checkbox', {
+          name: new RegExp(`^${name}`),
+        })) as HTMLInputElement
+      ).checked,
+    ).toBe(true)
+  await waitFor(() => expect(occurrences).toHaveLength(3))
+  expect(screen.queryByRole('heading', { name: owner.name })).toBeNull()
+
+  expect(await openCalendarMenu('Personal plans')).toEqual([
+    'Export .ics',
+    'Manage sharing',
+    'Subscription links',
+    'Edit calendar',
+    'Delete calendar',
+  ])
+  await userEvent.keyboard('{Escape}')
+  expect(await openCalendarMenu('Study')).toEqual([
+    'Export .ics',
+    'View members',
+    'Leave calendar',
+  ])
+  await userEvent.keyboard('{Escape}')
+  expect(await openCalendarMenu('Family')).toEqual([
+    'Export .ics',
+    'Leave calendar',
+  ])
+})
+
+it('hides a calendar’s events when it is switched off and remembers the choice', async () => {
+  const stored = memoryStorage()
+  const occurrences: string[] = []
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).includes('/occurrences?')) return fetcher(input, init)
+    occurrences.push(String(input))
+    return Promise.resolve(json([]))
+  })
+  fetcher.mockImplementation(async () => json([owner, shared]))
+  mount()
+  await waitFor(() => expect(occurrences).toHaveLength(2))
+  const family = screen.getByRole('checkbox', {
+    name: /^Family/,
+  }) as HTMLInputElement
+  await userEvent.click(family)
+  expect(family.checked).toBe(false)
+  expect(JSON.parse(stored.get('calfinity.hidden-calendars')!)).toEqual(['two'])
+  await waitFor(() => expect(occurrences).toHaveLength(3))
+  expect(occurrences[2]).toContain('/calendars/one/occurrences')
+  cleanup()
+  mount()
   expect(
-    screen
-      .getByRole('button', { name: /Personal plans/ })
-      .getAttribute('aria-pressed'),
-  ).toBe('true')
-  for (const name of ['Family', 'Study']) {
-    await userEvent.click(
-      screen.getByRole('button', { name: new RegExp(name) }),
-    )
-    expect(screen.queryByRole('button', { name: 'Edit calendar' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Delete calendar' })).toBeNull()
-  }
+    (
+      (await screen.findByRole('checkbox', {
+        name: /^Family/,
+      })) as HTMLInputElement
+    ).checked,
+  ).toBe(false)
+})
+
+it('exports the visible range from the calendar menu and recovers from an expired session', async () => {
+  const occurrences: string[] = []
+  const exports: string[] = []
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/occurrences?')) {
+      occurrences.push(url)
+      return Promise.resolve(json([]))
+    }
+    if (url.includes('.ics')) {
+      exports.push(url)
+      return Promise.resolve(json({}, 401))
+    }
+    return fetcher(input, init)
+  })
+  fetcher.mockResolvedValue(json([owner]))
+  const { onLogin } = mount()
+  await waitFor(() => expect(occurrences).toHaveLength(1))
+  await chooseCalendarAction('Personal plans', 'Export .ics')
+  const dialog = screen.getByRole('dialog', { name: 'Export Personal plans' })
+  await userEvent.click(
+    within(dialog).getByRole('button', { name: 'Export .ics' }),
+  )
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Sign in to export' }),
+  )
+  expect(onLogin).toHaveBeenCalledOnce()
+  const occurrenceUrl = new URL(occurrences[0], 'http://localhost')
+  const exportUrl = new URL(exports[0], 'http://localhost')
+  expect(exportUrl.pathname).toBe('/api/v1/calendars/one/calendar.ics')
+  expect(exportUrl.search).toBe(occurrenceUrl.search)
 })
 it('creates a first calendar and selects the server response', async () => {
   fetcher
@@ -89,7 +194,13 @@ it('creates a first calendar and selects the server response', async () => {
   )
   await userEvent.click(screen.getByRole('button', { name: 'Save calendar' }))
   expect(await screen.findByText('Calendar created.')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: owner.name })).toBeTruthy()
+  expect(
+    (
+      screen.getByRole('checkbox', {
+        name: /^Personal plans/,
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(true)
   expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
     name: 'Personal plans',
     type: 'PERSONAL',
@@ -99,15 +210,15 @@ it('creates a first calendar and selects the server response', async () => {
 it('defaults new calendars to group when a personal calendar exists', async () => {
   fetcher.mockResolvedValue(json([owner]))
   mount()
-  await screen.findByRole('heading', { name: owner.name })
+  await screen.findByRole('checkbox', { name: /^Personal plans/ })
   await userEvent.click(screen.getByRole('button', { name: 'New calendar' }))
+  expect(selectedOption('Calendar type')).toBe('Group')
+  await userEvent.click(screen.getByLabelText('Calendar type'))
   expect(
-    (screen.getByLabelText('Calendar type') as HTMLSelectElement).value,
-  ).toBe('GROUP')
-  expect(
-    (screen.getByRole('option', { name: 'Personal' }) as HTMLOptionElement)
-      .disabled,
-  ).toBe(true)
+    (await screen.findByRole('option', { name: 'Personal' })).getAttribute(
+      'aria-disabled',
+    ),
+  ).toBe('true')
 })
 it('edits name and color, then deletes only after confirmation', async () => {
   fetcher
@@ -117,9 +228,7 @@ it('edits name and color, then deletes only after confirmation', async () => {
     )
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   mount()
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Edit calendar' }),
-  )
+  await chooseCalendarAction('Personal plans', 'Edit calendar')
   await userEvent.clear(screen.getByLabelText('Calendar name'))
   await userEvent.type(screen.getByLabelText('Calendar name'), 'Renamed')
   await userEvent.clear(screen.getByLabelText('Calendar color'))
@@ -130,14 +239,14 @@ it('edits name and color, then deletes only after confirmation', async () => {
     name: 'Renamed',
     color: '#123456',
   })
-  await userEvent.click(screen.getByRole('button', { name: 'Delete calendar' }))
+  await chooseCalendarAction('Renamed', 'Delete calendar')
   expect(fetcher).toHaveBeenCalledTimes(2)
   await userEvent.click(screen.getByRole('button', { name: 'Keep calendar' }))
   expect(fetcher).toHaveBeenCalledTimes(2)
-  await userEvent.click(screen.getByRole('button', { name: 'Delete calendar' }))
+  await chooseCalendarAction('Renamed', 'Delete calendar')
   await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
   await screen.findByText('Calendar deleted.')
-  expect(screen.getByRole('heading', { name: 'Family' })).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: /^Family/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Renamed/ })).toBeNull()
 })
 it('retries failed loading', async () => {
@@ -181,9 +290,7 @@ it('blocks further mutations after a 401 and offers sign-in', async () => {
     .mockResolvedValueOnce(json([owner]))
     .mockResolvedValueOnce(json({}, 401))
   const { onLogin } = mount()
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Delete calendar' }),
-  )
+  await chooseCalendarAction('Personal plans', 'Delete calendar')
   await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
   await userEvent.click(
     await screen.findByRole('button', { name: 'Sign in again' }),
@@ -247,9 +354,7 @@ it('reloads after a calendar is removed externally', async () => {
     .mockResolvedValueOnce(json({}, 404))
     .mockResolvedValueOnce(json([]))
   mount()
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Delete calendar' }),
-  )
+  await chooseCalendarAction('Personal plans', 'Delete calendar')
   await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }))
   await userEvent.click(
     await screen.findByRole('button', {

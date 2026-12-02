@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Button, Text, mergeClasses } from '@fluentui/react-components'
 import {
   addDays,
   addMonths,
@@ -34,25 +35,27 @@ export default function MiniMonth({
   return (
     <section className="mini-month" aria-label="Date picker">
       <div className="mini-month-header">
-        <span className="mini-month-title">{format(month, 'MMMM yyyy')}</span>
-        <button
-          type="button"
-          className="icon-button small"
+        <Text weight="semibold" className="mini-month-title">
+          {format(month, 'MMMM yyyy')}
+        </Text>
+        <Button
+          appearance="subtle"
+          size="small"
+          shape="circular"
+          icon={<Icon name="chevronLeft" size={14} />}
           aria-label="Previous month"
           title="Previous month"
           onClick={() => setMonth((current) => addMonths(current, -1))}
-        >
-          <Icon name="chevronLeft" size={18} />
-        </button>
-        <button
-          type="button"
-          className="icon-button small"
+        />
+        <Button
+          appearance="subtle"
+          size="small"
+          shape="circular"
+          icon={<Icon name="chevronRight" size={14} />}
           aria-label="Next month"
           title="Next month"
           onClick={() => setMonth((current) => addMonths(current, 1))}
-        >
-          <Icon name="chevronRight" size={18} />
-        </button>
+        />
       </div>
       <div className="mini-month-grid">
         {WEEKDAYS.map((day, index) => (
@@ -60,25 +63,28 @@ export default function MiniMonth({
             {day}
           </span>
         ))}
-        {days.map((day) => (
-          <button
-            key={day.toISOString()}
-            type="button"
-            className={[
-              'mini-month-day',
-              isSameMonth(day, month) ? '' : 'is-outside',
-              isToday(day) ? 'is-today' : '',
-              isSameDay(day, value) ? 'is-selected' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            aria-label={format(day, 'EEEE, MMMM d, yyyy')}
-            aria-current={isToday(day) ? 'date' : undefined}
-            onClick={() => onChange(day)}
-          >
-            {format(day, 'd')}
-          </button>
-        ))}
+        {days.map((day) => {
+          const today = isToday(day)
+          const selected = isSameDay(day, value)
+          return (
+            <Button
+              key={day.toISOString()}
+              appearance={today ? 'primary' : selected ? 'secondary' : 'subtle'}
+              shape="circular"
+              size="small"
+              className={mergeClasses(
+                'mini-month-day',
+                !isSameMonth(day, month) && 'is-outside',
+                selected && 'is-selected',
+              )}
+              aria-label={format(day, 'EEEE, MMMM d, yyyy')}
+              aria-current={today ? 'date' : undefined}
+              onClick={() => onChange(day)}
+            >
+              {format(day, 'd')}
+            </Button>
+          )
+        })}
       </div>
     </section>
   )

@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import SharingPanel from './SharingPanel'
 import type { CalendarRole } from '../lib/api/calendars'
+import { chooseOption, selectedOption } from '../test-utils/fluent'
+/** Each member's email is the primary text of a Fluent Persona. */
+const MEMBER_NAME = '.fui-Persona__primaryText'
 const owner = {
   userId: 'owner-1',
   email: 'owner@example.com',
@@ -93,10 +96,7 @@ it('invites by email with an explicit role and keeps the result pending', async 
     screen.getByLabelText('Email address'),
     'person@example.com',
   )
-  await userEvent.selectOptions(
-    screen.getByLabelText('Invitation role'),
-    'EDITOR',
-  )
+  await chooseOption('Invitation role', 'Editor')
   await userEvent.click(screen.getByRole('button', { name: 'Invite member' }))
   expect(await screen.findByRole('status')).toBeTruthy()
   expect(screen.getByText('person@example.com')).toBeTruthy()
@@ -115,16 +115,10 @@ it('updates pending roles from the response, confirms revocation, and preserves 
     .mockResolvedValueOnce(json({ ...pending, email: null, role: 'EDITOR' }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   mount()
-  await screen.findByText('invitee@example.com', { selector: 'strong' })
-  await userEvent.selectOptions(
-    screen.getByLabelText('Role for invitee@example.com'),
-    'EDITOR',
-  )
+  await screen.findByText('invitee@example.com', { selector: MEMBER_NAME })
+  await chooseOption('Role for invitee@example.com', 'Editor')
   await screen.findByText('Member role updated.')
-  expect(
-    (screen.getByLabelText('Role for invitee@example.com') as HTMLSelectElement)
-      .value,
-  ).toBe('EDITOR')
+  expect(selectedOption('Role for invitee@example.com')).toBe('Editor')
   await userEvent.click(
     screen.getByRole('button', {
       name: 'Revoke invitation invitee@example.com',
@@ -206,17 +200,14 @@ it.each([403, 404])(
       .mockResolvedValueOnce(json([owner, member]))
       .mockResolvedValueOnce(json({}, status))
     const view = mount()
-    await screen.findByText('member@example.com', { selector: 'strong' })
-    await userEvent.selectOptions(
-      screen.getByLabelText('Role for member@example.com'),
-      'EDITOR',
-    )
+    await screen.findByText('member@example.com', { selector: MEMBER_NAME })
+    await chooseOption('Role for member@example.com', 'Editor')
     await screen.findByRole('alert')
     expect(
       (
         screen.getByLabelText(
           'Role for member@example.com',
-        ) as HTMLSelectElement
+        ) as HTMLButtonElement
       ).disabled,
     ).toBe(true)
     expect(
@@ -237,11 +228,8 @@ it('reports session expiry to the workspace and blocks all mutations', async () 
     .mockResolvedValueOnce(json([owner, member]))
     .mockResolvedValueOnce(json({}, 401))
   const view = mount()
-  await screen.findByText('member@example.com', { selector: 'strong' })
-  await userEvent.selectOptions(
-    screen.getByLabelText('Role for member@example.com'),
-    'EDITOR',
-  )
+  await screen.findByText('member@example.com', { selector: MEMBER_NAME })
+  await chooseOption('Role for member@example.com', 'Editor')
   await screen.findByRole('alert')
   expect(view.onSessionExpired).toHaveBeenCalledOnce()
   expect(
