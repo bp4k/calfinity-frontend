@@ -54,6 +54,8 @@ export interface RecurrencePreviewRequestDto {
 }
 
 export interface RecurrencePreviewOccurrence {
+  sourceSystem?: CalendarSystem
+  sourceDate?: SourceDateDto
   gregorianStart: string
   gregorianEnd: string
   allDay: boolean

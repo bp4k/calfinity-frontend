@@ -155,8 +155,8 @@ not been confirmed. No deployment workflow is configured yet.
 
 Login/callback handling, profile loading, and calendar management are implemented.
 Calendar views, event management, owner-managed membership controls, and invitation
-acceptance are implemented. Calendar conversion and external synchronization
-remain follow-up work.
+acceptance are implemented. Non-Gregorian event inputs and recurrence are implemented with the paired backend
+recurrence change. Live integration and device verification remain follow-up work.
 
 ## Authentication setup
 
@@ -211,8 +211,8 @@ Settings controls are owner-only, matching the project contract. The current bac
 deliberately permits editors to update settings; the frontend keeps its existing
 owner-only settings controls. Hiding controls is not an authorization boundary.
 Creating a group calendar does not automatically invite members. Owners and active
-editors can use **New event** in the selected calendar to create one-time Gregorian
-events. Viewers have no creation controls. After a successful save, the visible
+editors can use **New event** in the selected calendar to create timed/all-day
+events using Gregorian, Hijri (Umm al-Qura), or Malayalam (Kollam) dates. Viewers have no creation controls. After a successful save, the visible
 occurrence range reloads without resetting the current calendar date or view.
 
 The event editor supports a title, description, location, timed or all-day dates,
@@ -235,7 +235,7 @@ Owners and editors can also select an event and choose **Delete event**, then
 same occurrence range; failures do not show success. **Keep event** cancels the
 confirmation. Viewers have no delete controls. The workspace tests cover test-plan
 BB-06 (delete then reload), confirmation, failed requests, and permissions using
-mocked HTTP responses. Non-Gregorian event editing/creation remains separate work.
+mocked HTTP responses. The editor loads and preserves the stored source calendar when editing.
 
 For local integration, start the backend with PostgreSQL and Keycloak configured,
 set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.
@@ -249,8 +249,7 @@ be implemented in subsequent PRs.
 
 ## Recurring event editor
 
-The event editor supports daily, weekly, selected-weekday, and monthly Gregorian
-series. Set a positive interval and a count, an inclusive end date, or both (the
+The event editor supports daily, weekly, selected-weekday, and monthly series in all three source calendars. Set a positive interval and a count, an inclusive end date, or both (the
 earlier limit wins). Selected weekdays must include the start date's weekday.
 Counts include the first event; monthly rules skip dates absent from later months.
 Backend validation enforces the configured series limit (500 by default).
@@ -281,8 +280,8 @@ Navigation loads overlapping occurrences from GET /api/v1/calendars/{id}/occurre
 Timed events use the browser time zone; all-day dates retain their calendar date.
 Selecting an event opens its details. Requests are cancelled when selection changes.
 
-The backend currently projects stored one-time Gregorian and Hijri events.
-Stored Gregorian recurring events are expanded by the backend. Malayalam conversion remains unfinished.
+The backend projects stored Gregorian, Hijri, and Malayalam events, including
+recurring series expanded in their original source calendar.
 
 ## Calendar sharing
 
@@ -432,3 +431,45 @@ behavior. A real iPhone/Android check remains necessary: connect, create/edit/de
 from both ends, sync a recurring series, check viewer restrictions, and revoke a
 device password. Guides: https://support.apple.com/en-ie/guide/iphone/ipha0d932e96/26/ios/26
 and https://manual.davx5.com/accounts_collections.html.
+
+## Hijri and Malayalam event dates
+
+The event editor's **Calendar system** selects Gregorian, Hijri (Umm al-Qura), or
+Malayalam (Kollam). Non-Gregorian dates use explicit year/month/day inputs rather
+than the browser's Gregorian date picker. Hijri month numbers start at Muharram;
+Malayalam uses the current Kollam year with Chingam as month 1 and Karkidakam as
+month 12. Malayalam inputs allow day 32. The backend validates actual month lengths,
+supported years, and the configured variant; it does not approximate invalid dates.
+Time4J's Malayali variant can differ from a printed Kerala almanac.
+
+Start, optional exclusive end, and inclusive recurrence-until dates all use the
+selected calendar. Changing calendar system clears those dates and selected
+weekdays; it does not reinterpret them as equivalent dates. Clock times remain
+local to the chosen IANA time zone. Editing loads the original source fields and
+version, including non-Gregorian series. Switching an event's system explicitly
+replaces its source dates after new dates are entered.
+
+Daily and weekly intervals advance actual days/weeks. Selected weekdays use the
+converted date's actual weekday (checked by the backend). Monthly rules advance
+source months and keep the original day; months without that day are skipped,
+not clamped. For example, a Hijri day-30 series does not drift to day 29 after a
+short month. Counts include the first occurrence; until is inclusive; when both
+are provided the earlier limit wins. Backend series limits and supported-calendar
+ranges apply to the whole saved series. Whole-series editing/removal is supported;
+individual-instance exceptions are not.
+
+Preview sends exactly the same source calendar/dates/rule as saving, with the
+existing optional-end adapter. It displays source occurrence dates next to their
+Gregorian projection. Changing any draft field cancels and clears preview. Save
+and preview errors preserve the draft and show backend field/rule validation.
+Deploy [backend PR #29](https://github.com/bp4k/calfinity-backend/pull/29) before enabling these
+recurrence controls in production; no new database migration is needed.
+
+Tests cover non-Gregorian creation/editing, source-date payloads including Malayalam
+day 32, source recurrence end dates, preview/save parity, source-system changes,
+validation, and cancellation. Backend tests compare preview with persisted range
+reads and cover month/year boundaries, short months, DST, limits, and exports.
+Live PostgreSQL/Keycloak and phone verification remain separate. Non-Gregorian
+recurring CalDAV resources expose explicit projected dates; date/metadata edits
+from a phone are rejected. Edit these whole series through the web editor. Device
+deletion still removes the whole series under the existing permissions.

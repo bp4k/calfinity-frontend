@@ -1,8 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import SourceDateInput from './SourceDateInput'
+import { calendarNames } from '../lib/calendar-systems'
 import { api, ApiError, createEventApi } from '../lib/api'
 import type { EventModel, SourceDateDto } from '../lib/api'
 import type {
+  CalendarSystem,
   RecurrenceFrequency,
   RecurrencePreviewOccurrence,
 } from '../lib/api/events'
@@ -27,6 +30,7 @@ export interface EventSlot {
 function initialDraft(slot?: EventSlot): EventDraft {
   const today = localDate(new Date())
   const draft: EventDraft = {
+    sourceSystem: 'GREGORIAN',
     title: '',
     description: '',
     location: '',
@@ -109,17 +113,13 @@ export default function EventEditor({
       .getEvent(eventId, { signal: controller.signal })
       .then((event) => {
         if (controller.signal.aborted) return
-        if (
-          event.calendarId !== calendar.id ||
-          event.sourceSystem !== 'GREGORIAN'
-        ) {
+        if (event.calendarId !== calendar.id) {
           setBlocked(true)
-          setMessage(
-            'Only Gregorian events in this calendar can be edited yet.',
-          )
+          setMessage('This event does not belong to the selected calendar.')
         } else {
           setOriginal(event)
           setDraft({
+            sourceSystem: event.sourceSystem,
             title: event.title,
             description: event.description ?? '',
             location: event.location ?? '',
@@ -187,7 +187,17 @@ export default function EventEditor({
         next.repeatInterval = previous.repeatInterval || '1'
         next.repeatCount = previous.repeatCount || '10'
       }
+      if (field === 'sourceSystem' && value !== previous.sourceSystem) {
+        next.startDate = ''
+        next.endDate = ''
+        next.repeatUntil = ''
+        next.repeatDays = []
+      }
       if (field === 'allDay' && value && next.endDate <= next.startDate) {
+        if (next.sourceSystem && next.sourceSystem !== 'GREGORIAN') {
+          next.endDate = ''
+          return next
+        }
         const date = new Date(`${next.startDate}T12:00:00Z`)
         if (!Number.isNaN(date.getTime())) {
           date.setUTCDate(date.getUTCDate() + 1)
@@ -374,7 +384,8 @@ export default function EventEditor({
           style={{ backgroundColor: calendar.color }}
           aria-hidden="true"
         />
-        In {calendar.name}. Dates use the Gregorian calendar.
+        In {calendar.name}. Dates use{' '}
+        {calendarNames[draft.sourceSystem ?? 'GREGORIAN']}.
       </p>
       {original?.recurrence && (
         <p className="muted">Changes apply to the entire recurring series.</p>
@@ -436,6 +447,40 @@ export default function EventEditor({
           aria-describedby={describedBy('location')}
         />
         {error('location')}
+        <label htmlFor={`${id}-system`}>Calendar system</label>
+        <select
+          id={`${id}-system`}
+          aria-invalid={!!errors.sourceSystem}
+          aria-describedby={describedBy('sourceSystem')}
+          value={draft.sourceSystem ?? 'GREGORIAN'}
+          onChange={(event) =>
+            change('sourceSystem', event.target.value as CalendarSystem)
+          }
+        >
+          {Object.entries(calendarNames).map(([system, name]) => (
+            <option key={system} value={system}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <p className="muted">
+          Changing calendar system clears the dates; enter them in the new
+          system. Source dates are preserved when saved.
+        </p>
+        {draft.sourceSystem === 'HIJRI' && (
+          <p className="muted">
+            Uses the Umm al-Qura calendar. The server validates supported years
+            and 29/30-day month lengths.
+          </p>
+        )}
+        {draft.sourceSystem === 'MALAYALAM' && (
+          <p className="muted">
+            Use the current Kollam year, with Chingam as month 1. The Malayali
+            variant may differ from a printed Kerala almanac. Months may have
+            day 32.
+          </p>
+        )}
+        {error('sourceSystem')}
         <label className="event-checkbox">
           <input
             type="checkbox"
@@ -446,15 +491,15 @@ export default function EventEditor({
         </label>
         <div className="event-date-grid">
           <div>
-            <label htmlFor={`${id}-start-date`}>Start date</label>
-            <input
+            <SourceDateInput
               id={`${id}-start-date`}
-              type="date"
+              label="Start date"
               value={draft.startDate}
-              onChange={(event) => change('startDate', event.target.value)}
+              system={draft.sourceSystem ?? 'GREGORIAN'}
+              onChange={(value) => change('startDate', value)}
               required
-              aria-invalid={!!errors.sourceStart}
-              aria-describedby={describedBy('sourceStart')}
+              invalid={!!errors.sourceStart}
+              describedBy={describedBy('sourceStart')}
             />
           </div>
           {!draft.allDay && (
@@ -480,16 +525,14 @@ export default function EventEditor({
         {error('sourceStart')}
         <div className="event-date-grid">
           <div>
-            <label htmlFor={`${id}-end-date`}>
-              {draft.allDay ? 'End date (exclusive)' : 'End date'}
-            </label>
-            <input
+            <SourceDateInput
               id={`${id}-end-date`}
-              type="date"
+              label={draft.allDay ? 'End date (exclusive)' : 'End date'}
               value={draft.endDate}
-              onChange={(event) => change('endDate', event.target.value)}
-              aria-invalid={!!errors.sourceEnd}
-              aria-describedby={describedBy('sourceEnd')}
+              system={draft.sourceSystem ?? 'GREGORIAN'}
+              onChange={(value) => change('endDate', value)}
+              invalid={!!errors.sourceEnd}
+              describedBy={describedBy('sourceEnd')}
             />
           </div>
           {!draft.allDay && (
@@ -594,17 +637,20 @@ export default function EventEditor({
                 value={draft.repeatCount ?? ''}
                 onChange={(event) => change('repeatCount', event.target.value)}
               />
-              <label htmlFor={`${id}-until`}>Repeat until (inclusive)</label>
-              <input
+              <SourceDateInput
                 id={`${id}-until`}
-                type="date"
+                label="Repeat until (inclusive)"
                 value={draft.repeatUntil ?? ''}
-                onChange={(event) => change('repeatUntil', event.target.value)}
+                system={draft.sourceSystem ?? 'GREGORIAN'}
+                onChange={(value) => change('repeatUntil', value)}
+                invalid={!!errors.recurrence}
+                describedBy={describedBy('recurrence')}
               />
               <p>
                 Enter a count, an end date, or both. The earlier limit wins. The
-                first event counts; monthly repeats skip months without that
-                date.
+                first event counts; monthly repeats use the selected calendar
+                and skip months without that date. Weekdays refer to the actual
+                day of the week after conversion.
               </p>
               <button
                 type="button"
@@ -625,6 +671,12 @@ export default function EventEditor({
           <ol>
             {preview.slice(0, 20).map((occurrence) => (
               <li key={occurrence.gregorianStart}>
+                {occurrence.sourceDate && occurrence.sourceSystem && (
+                  <span>
+                    {calendarNames[occurrence.sourceSystem]}{' '}
+                    {dateInput(occurrence.sourceDate)} →{' '}
+                  </span>
+                )}
                 {occurrence.allDay
                   ? occurrence.gregorianStart.slice(0, 10)
                   : new Date(occurrence.gregorianStart).toLocaleString(

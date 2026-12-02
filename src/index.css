@@ -1709,3 +1709,35 @@ p.error {
     border-radius: 16px 16px 0 0;
   }
 }
+
+.source-date-input {
+  min-width: 0;
+  border: 1px solid var(--border, #dce3d8);
+  border-radius: 8px;
+  padding: 12px;
+}
+.source-date-input legend {
+  font-size: 13px;
+  font-weight: 600;
+}
+.source-date-parts {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 1fr;
+  gap: 10px;
+}
+.source-date-parts > div {
+  min-width: 0;
+}
+.source-date-parts input,
+.source-date-parts select {
+  width: 100%;
+  min-width: 0;
+}
+.source-date-parts label {
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .source-date-parts {
+    grid-template-columns: 1fr;
+  }
+}
