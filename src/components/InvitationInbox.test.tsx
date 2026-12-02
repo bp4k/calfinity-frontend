@@ -61,6 +61,63 @@ it('loads pending invitations only on request, handles empty results and explici
   expect(await screen.findByText('Family - viewer')).toBeTruthy()
 })
 
+it('declines only after confirmation, removes the invitation, and does not grant calendar access', async () => {
+  fetcher
+    .mockResolvedValueOnce(json([invitation]))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  const view = mount()
+  await open()
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Decline invitation to Family' }),
+  )
+  expect(fetcher).toHaveBeenCalledOnce()
+  await userEvent.click(screen.getByRole('button', { name: 'Keep invitation' }))
+  expect(screen.queryByRole('button', { name: 'Confirm decline' })).toBeNull()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Decline invitation to Family' }),
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm decline' }))
+  expect(await screen.findByText('Declined invitation to Family.')).toBeTruthy()
+  expect(screen.getByText('No pending invitations.')).toBeTruthy()
+  expect(view.onAccepted).not.toHaveBeenCalled()
+  expect(fetcher.mock.calls[1][0]).toBe(
+    '/api/v1/calendars/calendar-1/members/me',
+  )
+  expect(fetcher.mock.calls[1][1].method).toBe('DELETE')
+})
+
+it('keeps the invitation when declining fails', async () => {
+  fetcher
+    .mockResolvedValueOnce(json([invitation]))
+    .mockResolvedValueOnce(json({}, 503))
+  mount()
+  await open()
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Decline invitation to Family' }),
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm decline' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByText('Family - viewer')).toBeTruthy()
+  expect(screen.queryByText('Declined invitation to Family.')).toBeNull()
+})
+
+it('clears a decline confirmation when the recipient accepts instead', async () => {
+  fetcher
+    .mockResolvedValueOnce(json([invitation]))
+    .mockResolvedValueOnce(json({ status: 'ACTIVE' }))
+  mount()
+  await open()
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Decline invitation to Family' }),
+  )
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Accept invitation to Family' }),
+  )
+  expect(await screen.findByText('Joined Family.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Confirm decline' })).toBeNull()
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
 it.each(['VIEWER', 'EDITOR'])(
   'accepts an invitation as %s and refreshes calendars only after success',
   async (role) => {

@@ -28,6 +28,7 @@ const viewer = {
 }
 const member = {
   userId: 'owner-user',
+  email: 'owner@example.com',
   role: 'OWNER',
   status: 'ACTIVE',
   joinedAt: '2026-11-30T00:00:00Z',
@@ -154,12 +155,12 @@ it('opens sharing only on request, makes editor access read-only, and hides it f
   await screen.findByRole('button', { name: 'Manage sharing' })
   expect(fetcher).toHaveBeenCalledOnce()
   await userEvent.click(screen.getByRole('button', { name: 'Manage sharing' }))
-  await screen.findByText('owner-user')
+  await screen.findByText('owner@example.com')
   expect(screen.getByRole('form', { name: 'Invite member' })).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: /Team.*Group/ }))
   expect(screen.queryByLabelText('Calendar sharing')).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'View members' }))
-  await screen.findByText('owner-user')
+  await screen.findByText('owner@example.com')
   expect(screen.queryByRole('form', { name: 'Invite member' })).toBeNull()
   await userEvent.click(
     screen.getByRole('button', { name: /Read only.*Group/ }),
@@ -210,7 +211,7 @@ it('aborts the old member request and keeps late results out of a newly selected
   await userEvent.click(screen.getByRole('button', { name: /Team.*Group/ }))
   expect(signal.aborted).toBe(true)
   await act(async () => finish(json([member])))
-  expect(screen.queryByText('owner-user')).toBeNull()
+  expect(screen.queryByText('owner@example.com')).toBeNull()
   expect(
     screen
       .getByRole('button', { name: 'View members' })

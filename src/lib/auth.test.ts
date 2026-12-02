@@ -16,7 +16,12 @@ function callback(
 }
 it('consumes a callback without persisting credentials and removes them from the URL', () => {
   callback()
-  expect(readLoginCallback()).toEqual({ accessToken: 'secret', message: '' })
+  expect(readLoginCallback()).toEqual({
+    accessToken: 'secret',
+    refreshToken: undefined,
+    expiresAt: expect.any(Number),
+    message: '',
+  })
   expect(location.pathname + location.search).toBe('/')
   expect(sessionStorage.length).toBe(0)
   expect(readLoginCallback().accessToken).toBeNull()
@@ -36,6 +41,22 @@ it('rejects unsolicited callbacks', () => {
   callback()
   sessionStorage.removeItem('calfinity.login-pending')
   expect(readLoginCallback().accessToken).toBeNull()
+})
+it('consumes fragment credentials including refresh token and removes all URL credentials', () => {
+  sessionStorage.setItem('calfinity.login-pending', 'true')
+  history.replaceState(
+    null,
+    '',
+    '/auth/callback#access_token=secret&token_type=Bearer&expires_in=300&refresh_token=refresh-secret',
+  )
+  expect(readLoginCallback()).toEqual({
+    accessToken: 'secret',
+    refreshToken: 'refresh-secret',
+    expiresAt: expect.any(Number),
+    message: '',
+  })
+  expect(location.pathname + location.search + location.hash).toBe('/')
+  expect(sessionStorage.length).toBe(0)
 })
 it('handles unavailable storage and still removes credentials from the URL', () => {
   callback()

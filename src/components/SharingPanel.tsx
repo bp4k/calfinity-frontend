@@ -121,9 +121,11 @@ export default function SharingPanel({
         setMembers((previous) =>
           previous.some((item) => item.userId === member.userId)
             ? previous.map((item) =>
-                item.userId === member.userId ? member : item,
+                item.userId === member.userId
+                  ? { ...member, email: member.email ?? item.email }
+                  : item,
               )
-            : [...previous, member],
+            : [...previous, { ...member, email: member.email ?? email.trim() }],
         )
       else
         setMembers((previous) =>
@@ -212,8 +214,8 @@ export default function SharingPanel({
               {members.map((member) => (
                 <li key={member.userId}>
                   <div className="member-identity">
-                    <span className="eyebrow">Member ID</span>
-                    <strong>{member.userId}</strong>
+                    <span className="eyebrow">Email</span>
+                    <strong>{member.email || 'Email unavailable'}</strong>
                     <span>
                       {member.role.toLowerCase()} ·{' '}
                       {member.status === 'PENDING'
@@ -226,7 +228,7 @@ export default function SharingPanel({
                       <label className="member-role">
                         Role
                         <select
-                          aria-label={`Role for ${member.userId}`}
+                          aria-label={`Role for ${member.email || 'Email unavailable'}`}
                           disabled={busy || blocked}
                           value={member.role}
                           onChange={(event) => {
@@ -246,7 +248,7 @@ export default function SharingPanel({
                       </label>
                       <button
                         className="danger"
-                        aria-label={`${member.status === 'PENDING' ? 'Revoke invitation' : 'Remove member'} ${member.userId}`}
+                        aria-label={`${member.status === 'PENDING' ? 'Revoke invitation' : 'Remove member'} ${member.email || 'Email unavailable'}`}
                         disabled={busy || blocked}
                         onClick={() => {
                           setConfirm(member)
@@ -277,8 +279,8 @@ export default function SharingPanel({
                   ?
                 </h4>
                 <p>
-                  {confirm.userId} will no longer have access or a pending
-                  invitation to this calendar.
+                  {confirm.email || 'This member'} will no longer have access or
+                  a pending invitation to this calendar.
                 </p>
                 <div className="actions">
                   <button
@@ -305,8 +307,8 @@ export default function SharingPanel({
                 <h4>Invite someone</h4>
                 <p>
                   People must have signed in to Calfinity before they can be
-                  invited. Invitations remain pending until acceptance is
-                  available.
+                  invited. Invitations remain pending until the recipient
+                  accepts.
                 </p>
                 <fieldset disabled={busy || blocked}>
                   <label htmlFor="invite-email">Email address</label>

@@ -1000,7 +1000,7 @@ p.error {
 .view-switcher button + button {
   border-left: 1px solid var(--border-strong);
 }
-.view-switcher button:hover:not(:disabled) {
+.view-switcher button:hover:not(:disabled):not([aria-pressed='true']) {
   background-color: var(--hover);
 }
 .view-switcher button[aria-pressed='true'] {

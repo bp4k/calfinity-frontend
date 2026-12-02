@@ -1,3 +1,5 @@
+import { hasSession, sessionAccessToken, SessionExpiredError } from '../session'
+
 export class ApiError extends Error {
   readonly status: number
   readonly body: unknown
@@ -52,13 +54,46 @@ export function createApiClient(baseUrl = '/api/v1') {
     const headers = new Headers(initialHeaders)
     if (!headers.has('Accept')) headers.set('Accept', 'application/json')
     if (json !== undefined) headers.set('Content-Type', 'application/json')
-    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+    async function resolveToken(rejectedToken?: string) {
+      try {
+        return accessToken
+          ? await sessionAccessToken(accessToken, rejectedToken)
+          : undefined
+      } catch (error) {
+        if (error instanceof SessionExpiredError)
+          throw new ApiError(401, 'Unauthorized', undefined)
+        throw error
+      }
+    }
+    const token =
+      accessToken && hasSession(accessToken)
+        ? await resolveToken()
+        : accessToken
+    if (token) headers.set('Authorization', `Bearer ${token}`)
+    init.signal?.throwIfAborted()
 
-    const response = await fetch(`${base}/${relativePath}`, {
-      ...init,
-      headers,
-      body: json === undefined ? undefined : JSON.stringify(json),
-    })
+    const send = () =>
+      fetch(`${base}/${relativePath}`, {
+        ...init,
+        headers,
+        body: json === undefined ? undefined : JSON.stringify(json),
+      })
+    let response = await send()
+    // Only reads may be replayed: retrying an event mutation could duplicate it.
+    if (
+      response.status === 401 &&
+      token &&
+      accessToken &&
+      hasSession(accessToken) &&
+      (!init.method || init.method.toUpperCase() === 'GET')
+    ) {
+      const renewed = await resolveToken(token)
+      init.signal?.throwIfAborted()
+      if (renewed !== token) {
+        headers.set('Authorization', `Bearer ${renewed}`)
+        response = await send()
+      }
+    }
     const text = await response.text()
     let body: unknown = text || undefined
     const contentType = response.headers
