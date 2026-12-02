@@ -2,6 +2,7 @@ import CalendarDisplay from '../calendar/CalendarWorkspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
 import EventEditor from '../components/EventEditor'
+import InvitationInbox from '../components/InvitationInbox'
 import type { FormEvent } from 'react'
 import { api, ApiError, createEventApi } from '../lib/api'
 import { createCalendarApi } from '../lib/api/calendars'
@@ -298,6 +299,13 @@ export default function CalendarWorkspace({
           </button>
         </div>
       </header>
+      <InvitationInbox
+        accessToken={accessToken}
+        disabled={loading || busy || expired || !!editor || eventEditorOpen}
+        onAccepted={refresh}
+        onSessionExpired={handleSessionExpired}
+        onBusyChange={setBusy}
+      />
       {notice && (
         <p role="status" className="notice">
           {notice}

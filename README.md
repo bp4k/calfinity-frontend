@@ -152,9 +152,9 @@ not been confirmed. No deployment workflow is configured yet.
 ## Next work
 
 Login/callback handling, profile loading, and calendar management are implemented.
-Calendar views and owner-managed membership controls are also implemented. Event
-management, invitation acceptance, recurrence, calendar conversion, and
-synchronization remain follow-up work.
+Calendar views, event management, owner-managed membership controls, and invitation
+acceptance are implemented. Calendar conversion and external synchronization
+remain follow-up work.
 
 ## Authentication setup
 
@@ -299,10 +299,26 @@ user IDs explicitly rather than inventing names. Invited emails must belong to a
 user who has already made an authenticated request to the backend. No email
 delivery is implied by creating an invitation.
 
-**Pending invitations do not grant access.** The backend has no invitation
-acceptance endpoint yet, so this frontend does not offer acceptance or an invitation
-inbox. This is a dependency for a complete end-to-end sharing flow. The UI can
-create, modify, and revoke pending invitations in the meantime.
+**Pending invitations do not grant access.** Choose **Invitations** in the
+workspace to load your pending invitations, including when you have no calendars.
+Each entry shows the calendar name and offered role. **Accept invitation** calls
+`POST /api/v1/invitations/{calendarId}/accept` with a bearer token and no body;
+identity and permissions come from the backend. A confirmed ACTIVE response
+removes the invitation and refreshes calendars so the shared calendar appears.
+`GET /api/v1/invitations` returns the inbox; **Refresh invitations** reloads it.
+The UI does not send a user ID or request a different role during acceptance.
+
+Loading/empty/error states, revoked invitations, authentication expiry, duplicate
+submissions, and cancellation are handled. Failed requests never show a successful
+acceptance and are not retried automatically. After an uncertain response, refresh
+the inbox and calendars to check server state. Inbox actions are disabled during
+calendar/event drafts and workspace mutations, so accepting cannot discard a draft.
+There is no invitation decline control in this increment.
+
+Component tests mock HTTP and cover the invitation contract and failures. Workspace
+tests cover BB-12: a recipient with no calendars accepts a viewer/editor invitation,
+the calendar list refreshes, and event creation controls match the accepted role.
+Verify the full owner-invite/recipient-accept flow with two real accounts as well.
 
 Member loading is lazy, with explicit reload/retry. A 401 uses workspace sign-in
 recovery. Permission loss or a missing member/calendar blocks further actions until
@@ -314,8 +330,7 @@ server mutation may still persist and will be visible on the next member load.
 
 To verify with a backend, sign in with two accounts once so both are known users.
 As the owner, invite the other email, verify Pending, change its role, and confirm
-or cancel revocation. Pending users should not see the calendar. To verify active
-member/editor behavior before acceptance exists, use a seeded active membership.
+or cancel revocation. Pending users should not see the calendar. As the recipient, open Invitations, accept, and verify access matches the offered role.
 Also verify unknown email (404), duplicate invite (409), permission loss (403), and
 expired authentication (401). Automated tests mock these HTTP responses; they do
 not establish live backend connectivity.
