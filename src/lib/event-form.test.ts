@@ -76,3 +76,53 @@ it('accepts leap dates, events across midnight, and timed events with no end', (
     eventRequest({ ...draft, endDate: '', endTime: '' }, 'one').errors,
   ).toEqual({})
 })
+
+it.each([
+  { repeatInterval: '0' },
+  { repeatInterval: '1.5' },
+  { repeatCount: '0' },
+  { repeatCount: '-1' },
+  { repeatCount: '2.5' },
+  { repeatCount: '', repeatUntil: '' },
+  { repeatUntil: '2026-02-30' },
+  { repeatUntil: '2026-11-29' },
+  { repeat: 'SELECTED_DAYS' as const, repeatDays: [] },
+  { repeat: 'SELECTED_DAYS' as const, repeatDays: ['TUESDAY'] },
+])('rejects invalid recurrence %s', (change) => {
+  expect(
+    eventRequest(
+      {
+        ...draft,
+        repeat: 'WEEKLY',
+        repeatInterval: '1',
+        repeatCount: '3',
+        ...change,
+      },
+      'one',
+    ).errors.recurrence,
+  ).toBeTruthy()
+})
+
+it('does not carry selected weekdays into other frequencies, or rules into a one-time event', () => {
+  expect(
+    eventRequest(
+      {
+        ...draft,
+        repeat: 'MONTHLY',
+        repeatInterval: '2',
+        repeatCount: '3',
+        repeatDays: ['MONDAY'],
+      },
+      'one',
+    ).request.recurrence,
+  ).toEqual({
+    frequency: 'MONTHLY',
+    interval: 2,
+    occurrenceCount: 3,
+    endDate: undefined,
+  })
+  expect(
+    eventRequest({ ...draft, repeat: '', repeatCount: 'bad' }, 'one').request
+      .recurrence,
+  ).toBeUndefined()
+})
