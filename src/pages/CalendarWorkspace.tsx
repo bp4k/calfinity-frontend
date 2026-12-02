@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
 import EventEditor from '../components/EventEditor'
 import type { FormEvent } from 'react'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, createEventApi } from '../lib/api'
 import { createCalendarApi } from '../lib/api/calendars'
 import type { Calendar, CalendarType } from '../lib/api/calendars'
 
@@ -50,6 +50,11 @@ export default function CalendarWorkspace({
   const [color, setColor] = useState('#4285F4')
   const [type, setType] = useState<CalendarType>('PERSONAL')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [eventToDelete, setEventToDelete] = useState<{
+    id: string
+    title: string
+    calendarId: string
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [sessionExpired, setSessionExpired] = useState(false)
@@ -106,6 +111,7 @@ export default function CalendarWorkspace({
   }, [editor])
 
   function refresh() {
+    setEventToDelete(null)
     setEventEditorOpen(false)
     setLoading(true)
     setSharingOpen(false)
@@ -117,6 +123,7 @@ export default function CalendarWorkspace({
     setReload((value) => value + 1)
   }
   function openEditor(mode: 'create' | 'edit') {
+    setEventToDelete(null)
     setEditor(mode)
     setSharingOpen(false)
     setConfirmDelete(false)
@@ -216,6 +223,51 @@ export default function CalendarWorkspace({
     }
   }
 
+  async function removeEvent() {
+    if (
+      mutation.current ||
+      !eventToDelete ||
+      !selected ||
+      eventToDelete.calendarId !== selected.id ||
+      selected.currentUserRole === 'VIEWER' ||
+      expired ||
+      unavailable
+    )
+      return
+    const controller = new AbortController()
+    mutation.current = controller
+    setBusy(true)
+    setActionError(null)
+    try {
+      await createEventApi(api, async () => accessToken).deleteEvent(
+        eventToDelete.id,
+        { signal: controller.signal },
+      )
+      if (controller.signal.aborted) return
+      setEventToDelete(null)
+      setEventRevision((value) => value + 1)
+      setNotice('Event deleted.')
+    } catch (error) {
+      if (controller.signal.aborted) return
+      const status = error instanceof ApiError ? error.status : undefined
+      setActionError({
+        status,
+        message:
+          status === 401 || status === 403
+            ? failure(error).message
+            : status === 404
+              ? 'This event or calendar is no longer available. Refresh your calendars.'
+              : 'The event could not be deleted. Refresh the calendar to check its current state before retrying.',
+      })
+      if (status === 401) setSessionExpired(true)
+    } finally {
+      if (!controller.signal.aborted) {
+        mutation.current = null
+        setBusy(false)
+      }
+    }
+  }
+
   return (
     <section
       className="workspace"
@@ -290,6 +342,7 @@ export default function CalendarWorkspace({
                         aria-pressed={calendar.id === selectedId}
                         onClick={() => {
                           setSelectedId(calendar.id)
+                          setEventToDelete(null)
                           setSharingOpen(false)
                           setEditor(null)
                           setConfirmDelete(false)
@@ -458,6 +511,7 @@ export default function CalendarWorkspace({
                           className="primary"
                           disabled={busy || expired || unavailable}
                           onClick={() => {
+                            setEventToDelete(null)
                             setEditingEventId(undefined)
                             setEventEditorOpen(true)
                             setSharingOpen(false)
@@ -483,6 +537,7 @@ export default function CalendarWorkspace({
                         !eventEditorOpen &&
                         !busy
                           ? (eventId) => {
+                              setEventToDelete(null)
                               setEditingEventId(eventId)
                               setEventEditorOpen(true)
                               setSharingOpen(false)
@@ -491,7 +546,47 @@ export default function CalendarWorkspace({
                             }
                           : undefined
                       }
+                      onDelete={
+                        selected.currentUserRole !== 'VIEWER' &&
+                        !eventEditorOpen &&
+                        !busy
+                          ? (id, title) => {
+                              setEventToDelete({
+                                id,
+                                title,
+                                calendarId: selected.id,
+                              })
+                              setConfirmDelete(false)
+                              setSharingOpen(false)
+                              setActionError(null)
+                              setNotice('')
+                            }
+                          : undefined
+                      }
                     />
+                  )}
+                  {eventToDelete?.calendarId === selected.id && (
+                    <section
+                      className="delete-confirm"
+                      aria-label="Delete event confirmation"
+                    >
+                      <p>Delete “{eventToDelete.title}” from this calendar?</p>
+                      <div className="actions">
+                        <button
+                          className="danger"
+                          disabled={busy || expired || unavailable}
+                          onClick={removeEvent}
+                        >
+                          {busy ? 'Deleting event…' : 'Confirm delete event'}
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={() => setEventToDelete(null)}
+                        >
+                          Keep event
+                        </button>
+                      </div>
+                    </section>
                   )}
                   {selected.currentUserRole !== 'VIEWER' &&
                     !expired &&
@@ -568,6 +663,7 @@ export default function CalendarWorkspace({
                             busy || expired || unavailable || eventEditorOpen
                           }
                           onClick={() => {
+                            setEventToDelete(null)
                             setConfirmDelete(true)
                             setActionError(null)
                             setNotice('')

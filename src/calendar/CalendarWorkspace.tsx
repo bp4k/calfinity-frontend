@@ -46,6 +46,7 @@ export default function CalendarDisplay({
   refreshKey = 0,
   onLogin,
   onEdit,
+  onDelete,
 }: {
   accessToken: string
   calendarId: string
@@ -53,6 +54,7 @@ export default function CalendarDisplay({
   refreshKey?: number
   onLogin: () => void
   onEdit?: (eventId: string) => void
+  onDelete?: (eventId: string, title: string) => void
 }) {
   const [date, setDate] = useState(new Date())
   const [view, setView] = useState<View>('month')
@@ -183,6 +185,14 @@ export default function CalendarDisplay({
           {selected.description && <p>{selected.description}</p>}
           {onEdit && (
             <button onClick={() => onEdit(selected.eventId)}>Edit event</button>
+          )}
+          {onDelete && (
+            <button
+              className="danger"
+              onClick={() => onDelete(selected.eventId, selected.title)}
+            >
+              Delete event
+            </button>
           )}
         </aside>
       )}

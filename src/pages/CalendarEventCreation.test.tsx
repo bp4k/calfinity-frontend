@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -179,4 +180,169 @@ it('creates an event and reloads the same visible occurrence range', async () =>
     calendarId: 'one',
     sourceSystem: 'GREGORIAN',
   })
+})
+
+function deletionSetup(role = 'OWNER') {
+  const date = new Date()
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 9)
+  const end = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 10)
+  const calendar = {
+    id: 'one',
+    name: 'Work',
+    type: 'GROUP',
+    currentUserRole: role,
+    color: '#4285F4',
+  }
+  const occurrence = {
+    eventId: 'delete-me',
+    calendarId: 'one',
+    title: 'Meeting to delete',
+    allDay: false,
+    gregorianStart: start.toISOString(),
+    gregorianEnd: end.toISOString(),
+  }
+  let deleted = false
+  const fetcher = vi.fn(
+    async (input: RequestInfo | URL, options?: RequestInit) => {
+      if (options?.method === 'DELETE') {
+        deleted = true
+        return new Response(null, { status: 204 })
+      }
+      const body = String(input).includes('/occurrences?')
+        ? deleted
+          ? []
+          : [occurrence]
+        : [calendar]
+      return new Response(JSON.stringify(body), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  )
+  vi.stubGlobal('fetch', fetcher)
+  const mount = () =>
+    render(<CalendarWorkspace accessToken="token" onLogin={vi.fn()} />)
+  return { fetcher, view: mount(), mount }
+}
+
+// BB-06: delete, reload the workspace, and verify the event stays absent.
+it.each(['OWNER', 'EDITOR'])(
+  'BB-06: %s deletes only after confirmation and the event stays absent after reload',
+  async (role) => {
+    const { fetcher, view, mount } = deletionSetup(role)
+    fireEvent.click((await screen.findAllByText('Meeting to delete'))[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Delete event' }))
+    expect(
+      fetcher.mock.calls.filter(([, options]) => options?.method === 'DELETE'),
+    ).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Keep event' }))
+    expect(screen.queryByLabelText('Delete event confirmation')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete event' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Confirm delete event' }),
+    )
+    expect(await screen.findByText('Event deleted.')).toBeTruthy()
+    await screen.findByText('No events in this range.')
+    expect(screen.queryByText('Meeting to delete')).toBeNull()
+    const requests = fetcher.mock.calls.filter(
+      ([, options]) => options?.method === 'DELETE',
+    )
+    expect(requests).toHaveLength(1)
+    expect(requests[0][0]).toBe('/api/v1/events/delete-me')
+    expect(new Headers(requests[0][1]?.headers).get('Authorization')).toBe(
+      'Bearer token',
+    )
+    const ranges = fetcher.mock.calls.filter(([url]) =>
+      String(url).includes('/occurrences?'),
+    )
+    expect(ranges).toHaveLength(2)
+    expect(ranges[1][0]).toBe(ranges[0][0])
+    view.unmount()
+    mount()
+    await screen.findByText('No events in this range.')
+    expect(screen.queryByText('Meeting to delete')).toBeNull()
+  },
+)
+
+it('does not offer event deletion to viewers', async () => {
+  const { fetcher } = deletionSetup('VIEWER')
+  fireEvent.click((await screen.findAllByText('Meeting to delete'))[0])
+  expect(screen.queryByRole('button', { name: 'Delete event' })).toBeNull()
+  expect(
+    fetcher.mock.calls.filter(([, options]) => options?.method === 'DELETE'),
+  ).toHaveLength(0)
+})
+
+it.each([401, 403, 404, 409, 500, 'network'])(
+  'does not report deletion success after failure %s',
+  async (status) => {
+    const { fetcher } = deletionSetup()
+    fireEvent.click((await screen.findAllByText('Meeting to delete'))[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Delete event' }))
+    if (status === 'network')
+      fetcher.mockRejectedValueOnce(new TypeError('Network failed'))
+    else
+      fetcher.mockResolvedValueOnce(
+        new Response(JSON.stringify({}), {
+          status: Number(status),
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Confirm delete event' }),
+    )
+    await screen.findByRole('alert')
+    expect(screen.queryByText('Event deleted.')).toBeNull()
+    expect(
+      fetcher.mock.calls.filter(([, options]) => options?.method === 'DELETE'),
+    ).toHaveLength(1)
+    if (status === 401 || status === 403 || status === 404) {
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'Confirm delete event',
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true)
+      expect(
+        screen.getByRole('button', {
+          name:
+            status === 401 ? 'Sign in again' : 'Refresh calendars to continue',
+        }),
+      ).toBeTruthy()
+    } else {
+      expect(screen.getAllByText('Meeting to delete').length).toBeGreaterThan(0)
+    }
+  },
+)
+
+it('prevents duplicate deletes and aborts pending deletion when the workspace unmounts', async () => {
+  const { fetcher, view } = deletionSetup()
+  fireEvent.click((await screen.findAllByText('Meeting to delete'))[0])
+  await userEvent.click(screen.getByRole('button', { name: 'Delete event' }))
+  let finish!: (response: Response) => void
+  fetcher.mockImplementationOnce(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve
+      }),
+  )
+  const confirm = screen.getByRole('button', { name: 'Confirm delete event' })
+  fireEvent.click(confirm)
+  fireEvent.click(confirm)
+  await waitFor(() =>
+    expect(
+      fetcher.mock.calls.filter(([, options]) => options?.method === 'DELETE'),
+    ).toHaveLength(1),
+  )
+  const request = fetcher.mock.calls.find(
+    ([, options]) => options?.method === 'DELETE',
+  )!
+  expect(
+    (screen.getByRole('button', { name: 'Keep event' }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true)
+  view.unmount()
+  expect(request[1]?.signal?.aborted).toBe(true)
+  await act(async () => finish(new Response(null, { status: 204 })))
+  expect(screen.queryByText('Event deleted.')).toBeNull()
 })
