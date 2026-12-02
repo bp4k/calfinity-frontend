@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, SyntheticEvent } from 'react'
-import CalendarExport from '../components/CalendarExport'
+import {
+  Badge,
+  Body1,
+  Button,
+  Card,
+  Spinner,
+  Title3,
+  ToggleButton,
+  Toolbar,
+  ToolbarButton,
+} from '@fluentui/react-components'
 import Icon from '../components/Icons'
+import { ErrorBar } from '../components/ui'
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar'
 import type {
   Components,
@@ -105,57 +116,55 @@ const formats: Formats = {
     `${shortTime(start)} – ${shortTime(end)}`,
 }
 
-function Toolbar({
+function CalendarToolbar({
   label,
   onNavigate,
   onView,
   view,
 }: ToolbarProps<DisplayEvent, object>) {
   return (
-    <div className="calendar-toolbar">
-      <button
-        type="button"
-        className="pill-button"
+    <Toolbar className="calendar-toolbar" aria-label="Calendar controls">
+      <ToolbarButton
+        appearance="subtle"
+        className="today-button"
         title={format(new Date(), 'EEEE, MMMM d')}
         onClick={() => onNavigate('TODAY')}
       >
         Today
-      </button>
+      </ToolbarButton>
       <div className="toolbar-nav">
-        <button
-          type="button"
-          className="icon-button"
+        <ToolbarButton
+          appearance="subtle"
+          icon={<Icon name="chevronLeft" size={16} />}
           aria-label="Previous"
           title="Previous period (K)"
           onClick={() => onNavigate('PREV')}
-        >
-          <Icon name="chevronLeft" />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
+        />
+        <ToolbarButton
+          appearance="subtle"
+          icon={<Icon name="chevronRight" size={16} />}
           aria-label="Next"
           title="Next period (J)"
           onClick={() => onNavigate('NEXT')}
-        >
-          <Icon name="chevronRight" />
-        </button>
+        />
       </div>
-      <h2 className="toolbar-label">{label}</h2>
+      <Title3 as="h2" className="toolbar-label">
+        {label}
+      </Title3>
       <div className="view-switcher" role="group" aria-label="Choose view">
         {VIEW_OPTIONS.map(([value, text, key]) => (
-          <button
-            type="button"
+          <ToggleButton
             key={value}
-            aria-pressed={view === value}
+            appearance={view === value ? 'primary' : 'subtle'}
+            checked={view === value}
             title={`${text} (${key})`}
             onClick={() => onView(value)}
           >
             {text}
-          </button>
+          </ToggleButton>
         ))}
       </div>
-    </div>
+    </Toolbar>
   )
 }
 
@@ -186,7 +195,7 @@ function MonthEvent({ event, title }: EventProps<DisplayEvent>) {
 }
 
 const components: Components<DisplayEvent, object> = {
-  toolbar: Toolbar,
+  toolbar: CalendarToolbar,
   week: { header: DayColumnHeader },
   day: { header: DayColumnHeader },
   month: { event: MonthEvent },
@@ -212,10 +221,25 @@ function popoverPosition(anchor: DOMRect | null): CSSProperties | undefined {
   return { position: 'fixed', top, left, width }
 }
 
+/** A calendar whose events are shown together with the others on the grid. */
+export interface DisplayCalendar {
+  id: string
+  name: string
+  color: string
+  /** Whether the person may edit or delete this calendar's events. */
+  editable: boolean
+}
+
+function calendarStyle(color: string) {
+  return {
+    '--calendar-color': color,
+    '--calendar-text': readableTextColor(color),
+  } as CSSProperties
+}
+
 export default function CalendarDisplay({
   accessToken,
-  calendarId,
-  color,
+  calendars,
   refreshKey = 0,
   onLogin,
   onEdit,
@@ -226,14 +250,15 @@ export default function CalendarDisplay({
   onViewChange,
   onSelectSlot,
   placeholder,
+  placeholderColor,
 }: {
   accessToken: string
-  calendarId: string
-  color: string
+  /** Calendars to overlay; events are colored by their calendar. */
+  calendars: DisplayCalendar[]
   refreshKey?: number
   onLogin: () => void
-  onEdit?: (eventId: string) => void
-  onDelete?: (eventId: string, title: string) => void
+  onEdit?: (eventId: string, calendarId: string) => void
+  onDelete?: (eventId: string, title: string, calendarId: string) => void
   /** Optional controlled date; the view manages its own date when omitted. */
   date?: Date
   onDateChange?: (date: Date) => void
@@ -244,6 +269,8 @@ export default function CalendarDisplay({
   onSelectSlot?: (slot: SlotSelection) => void
   /** Temporary block shown while a new event is being drafted. */
   placeholder?: SlotSelection | null
+  /** Color of the calendar a new event will be saved to. */
+  placeholderColor?: string
 }) {
   const [internalDate, setInternalDate] = useState(() => new Date())
   const [internalView, setInternalView] = useState<View>('month')
@@ -257,15 +284,20 @@ export default function CalendarDisplay({
   const [expired, setExpired] = useState(false)
   const [retry, setRetry] = useState(0)
   const range = visibleRange(date, view)
-  const rangeKey = `${calendarId}|${range.start}|${range.end}`
+  const calendarIds = calendars.map((calendar) => calendar.id).join(',')
+  const rangeKey = `${calendarIds}|${range.start}|${range.end}`
   const [loadedKey, setLoadedKey] = useState(rangeKey)
-  const details = useRef<HTMLElement>(null)
+  const details = useRef<HTMLDivElement>(null)
+  const byId = useMemo(
+    () => new Map(calendars.map((calendar) => [calendar.id, calendar])),
+    [calendars],
+  )
 
   function beginLoad() {
     setEvents([])
     setSelected(null)
     setError('')
-    setLoading(Boolean(calendarId))
+    setLoading(Boolean(calendarIds))
   }
   // A new visible range (from the toolbar, the sidebar, or shortcuts) starts a fresh load.
   if (loadedKey !== rangeKey) {
@@ -274,34 +306,37 @@ export default function CalendarDisplay({
   }
 
   useEffect(() => {
-    if (!calendarId) return
+    if (!calendarIds) return
     const controller = new AbortController()
     const query = new URLSearchParams({ start: range.start, end: range.end })
-    api
-      .request<Occurrence[]>(
-        `calendars/${encodeURIComponent(calendarId)}/occurrences?${query}`,
-        {
-          accessToken,
-          signal: controller.signal,
-        },
-      )
-      .then((result) => {
-        if (controller.signal.aborted) return
-        setEvents((result ?? []).map(displayEvent))
-        setSelected(null)
-        setError('')
-        setExpired(false)
-        setLoading(false)
-      })
-      .catch((reason) => {
-        if (controller.signal.aborted) return
-        setEvents([])
-        setError(errorMessage(reason))
-        setExpired(reason instanceof ApiError && reason.status === 401)
-        setLoading(false)
-      })
+    // Load each calendar independently so one failure still shows the others.
+    Promise.allSettled(
+      calendarIds
+        .split(',')
+        .map((id) =>
+          api
+            .request<Occurrence[]>(
+              `calendars/${encodeURIComponent(id)}/occurrences?${query}`,
+              { accessToken, signal: controller.signal },
+            )
+            .then((result) => (result ?? []).map(displayEvent)),
+        ),
+    ).then((results) => {
+      if (controller.signal.aborted) return
+      const loaded: DisplayEvent[] = []
+      let failure: unknown = null
+      for (const result of results) {
+        if (result.status === 'fulfilled') loaded.push(...result.value)
+        else failure ??= result.reason
+      }
+      setEvents(loaded)
+      setSelected(null)
+      setError(failure ? errorMessage(failure) : '')
+      setExpired(failure instanceof ApiError && failure.status === 401)
+      setLoading(false)
+    })
     return () => controller.abort()
-  }, [accessToken, calendarId, range.start, range.end, retry, refreshKey])
+  }, [accessToken, calendarIds, range.start, range.end, retry, refreshKey])
 
   function changeDate(next: Date) {
     setInternalDate(next)
@@ -363,7 +398,7 @@ export default function CalendarDisplay({
             {
               id: PLACEHOLDER_ID,
               eventId: PLACEHOLDER_ID,
-              calendarId,
+              calendarId: '',
               title: '(No title)',
               allDay: placeholder.allDay,
               start: placeholder.start,
@@ -373,7 +408,7 @@ export default function CalendarDisplay({
             },
           ]
         : events,
-    [events, placeholder, calendarId],
+    [events, placeholder],
   )
   const scrollToTime = useMemo(() => {
     const now = new Date()
@@ -399,40 +434,56 @@ export default function CalendarDisplay({
     !!onSelectSlot &&
     typeof document !== 'undefined' &&
     typeof document.elementFromPoint === 'function'
-  const textColor = readableTextColor(color)
+  const selectionColor =
+    placeholderColor ?? calendars[0]?.color ?? 'var(--primary)'
+  const selectedCalendar = selected ? byId.get(selected.calendarId) : undefined
   return (
-    <div
-      className="calendar-display"
-      style={
-        {
-          '--calendar-color': color,
-          '--calendar-text': textColor,
-        } as CSSProperties
-      }
-    >
+    <div className="calendar-display" style={calendarStyle(selectionColor)}>
       <div className="calendar-status" aria-live="polite">
-        {loading && <span className="status-chip">Loading calendar…</span>}
+        {loading && (
+          <Badge
+            appearance="filled"
+            color="informative"
+            size="large"
+            className="status-chip"
+            icon={<Spinner size="extra-tiny" />}
+          >
+            Loading calendar…
+          </Badge>
+        )}
         {error && (
-          <span role="alert" className="status-chip is-error">
-            {error}{' '}
-            <button
-              className="text-button"
-              onClick={() => {
-                if (expired) {
-                  onLogin()
-                  return
-                }
-                beginLoad()
-                setRetry(retry + 1)
-              }}
-            >
-              {expired ? 'Sign in again' : 'Retry'}
-            </button>
-          </span>
+          <ErrorBar
+            className="status-chip"
+            layout="singleline"
+            actions={
+              <Button
+                size="small"
+                onClick={() => {
+                  if (expired) {
+                    onLogin()
+                    return
+                  }
+                  beginLoad()
+                  setRetry(retry + 1)
+                }}
+              >
+                {expired ? 'Sign in again' : 'Retry'}
+              </Button>
+            }
+          >
+            {error}
+          </ErrorBar>
         )}
 
-        {!loading && !error && calendarId && !events.length && (
-          <span className="status-chip is-quiet">No events in this range.</span>
+        {!loading && !error && calendarIds && !events.length && (
+          <Badge appearance="tint" color="subtle" size="large">
+            No events in this range.
+          </Badge>
+        )}
+        {!calendarIds && (
+          <Badge appearance="tint" color="subtle" size="large">
+            No calendars selected. Turn one on in the sidebar.
+          </Badge>
         )}
       </div>
       <section
@@ -472,84 +523,96 @@ export default function CalendarDisplay({
             ]
               .filter(Boolean)
               .join(' '),
+            style:
+              event.id === PLACEHOLDER_ID
+                ? calendarStyle(selectionColor)
+                : calendarStyle(
+                    byId.get(event.calendarId)?.color ?? selectionColor,
+                  ),
           })}
         />
       </section>
-      <CalendarExport
-        key={`${calendarId}:${range.start}:${range.end}:${refreshKey}`}
-        accessToken={accessToken}
-        calendarId={calendarId}
-        range={range}
-        disabled={loading || !!error || !calendarId || expired}
-        onLogin={onLogin}
-      />
       {selected && (
-        <aside
+        <Card
           ref={details}
+          role="complementary"
           tabIndex={-1}
+          focusMode="off"
           className="event-details"
           aria-label="Event details"
-          style={popoverPosition(anchor)}
+          style={{
+            ...popoverPosition(anchor),
+            ...calendarStyle(selectedCalendar?.color ?? selectionColor),
+          }}
         >
           <div className="event-details-actions">
-            {onEdit && (
-              <button
-                className="icon-button"
+            {onEdit && selectedCalendar?.editable && (
+              <Button
+                appearance="subtle"
+                icon={<Icon name="edit" size={18} />}
                 aria-label="Edit event"
                 title="Edit event"
                 onClick={() => {
                   setSelected(null)
-                  onEdit(selected.eventId)
+                  onEdit(selected.eventId, selected.calendarId)
                 }}
-              >
-                <Icon name="edit" />
-              </button>
+              />
             )}
-            {onDelete && (
-              <button
-                className="icon-button"
+            {onDelete && selectedCalendar?.editable && (
+              <Button
+                appearance="subtle"
+                icon={<Icon name="trash" size={18} />}
                 aria-label="Delete event"
                 title="Delete event"
-                onClick={() => onDelete(selected.eventId, selected.title)}
-              >
-                <Icon name="trash" />
-              </button>
+                onClick={() =>
+                  onDelete(
+                    selected.eventId,
+                    selected.title,
+                    selected.calendarId,
+                  )
+                }
+              />
             )}
-            <button
-              className="icon-button close-details"
+            <Button
+              appearance="subtle"
+              icon={<Icon name="close" size={18} />}
               aria-label="Close"
               title="Close"
               onClick={() => setSelected(null)}
-            >
-              <Icon name="close" />
-            </button>
+            />
           </div>
           <div className="event-details-row">
             <span className="event-details-swatch" aria-hidden="true" />
             <div>
-              <h2>{selected.title}</h2>
-              <p>
+              <Title3 as="h2">{selected.title}</Title3>
+              <Body1 as="p">
                 {selected.allDay
                   ? `${format(selected.start, 'PP')}${isSameDay(selected.start, subDays(selected.end, 1)) ? '' : ` – ${format(subDays(selected.end, 1), 'PP')}`} · All day`
                   : `${format(selected.start, 'PPp')} – ${format(selected.end, 'PPp')}`}
-              </p>
+              </Body1>
             </div>
           </div>
+          {selectedCalendar && (
+            <div className="event-details-row">
+              <Icon name="event" className="event-details-icon" />
+              <Body1 as="p">{selectedCalendar.name}</Body1>
+            </div>
+          )}
           {selected.location && (
             <div className="event-details-row">
               <Icon name="location" className="event-details-icon" />
-              <p>{selected.location}</p>
+              <Body1 as="p">{selected.location}</Body1>
             </div>
           )}
           {selected.description && (
             <div className="event-details-row">
               <Icon name="notes" className="event-details-icon" />
-              <p className="event-details-description">
+              <Body1 as="p" className="event-details-description">
                 {selected.description}
-              </p>
+              </Body1>
             </div>
           )}
-        </aside>
+        </Card>
       )}
     </div>
   )

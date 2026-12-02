@@ -1,8 +1,63 @@
-/** Browser credentials live only in memory. Refreshing does not remount open editors. */
+/**
+ * Browser credentials. The active session lives in memory and is mirrored to
+ * localStorage so a page reload keeps the person signed in. Token refreshes do
+ * not remount open editors.
+ */
 export interface Credentials {
   accessToken: string
   refreshToken?: string
   expiresAt?: number
+}
+
+const STORAGE_KEY = 'calfinity.session'
+
+function persist(credentials: Credentials) {
+  try {
+    const { accessToken, refreshToken, expiresAt } = credentials
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ accessToken, refreshToken, expiresAt }),
+    )
+  } catch {
+    // Storage disabled or full: the session still works until the page closes.
+  }
+}
+
+function forget() {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/** Credentials saved by an earlier page load, if they can still be used or refreshed. */
+export function restoreSession(): Credentials | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
+    if (
+      stored &&
+      typeof stored.accessToken === 'string' &&
+      stored.accessToken &&
+      (stored.refreshToken === undefined ||
+        typeof stored.refreshToken === 'string') &&
+      (stored.expiresAt === undefined ||
+        typeof stored.expiresAt === 'number') &&
+      // An expired token without a refresh token cannot be renewed.
+      (stored.refreshToken ||
+        !stored.expiresAt ||
+        stored.expiresAt > Date.now())
+    )
+      return {
+        accessToken: stored.accessToken,
+        refreshToken: stored.refreshToken || undefined,
+        expiresAt: stored.expiresAt,
+      }
+  } catch {
+    // Unreadable storage or corrupt value.
+  }
+  forget()
+  return null
 }
 type Session = Credentials & {
   initialToken: string
@@ -37,6 +92,7 @@ export function startSession(
     renew,
   }
   session = current
+  persist(current)
   return () => {
     if (session === current) {
       current.active = false
@@ -64,6 +120,7 @@ export async function sessionAccessToken(
       .renew(current.refreshToken)
       .then((credentials) => {
         Object.assign(current, credentials)
+        if (current.active && session === current) persist(current)
       })
       .catch((error: unknown) => {
         if (
@@ -73,6 +130,7 @@ export async function sessionAccessToken(
           error.status === 401
         ) {
           current.active = false
+          if (session === current) forget()
           throw new SessionExpiredError()
         }
         throw error
@@ -90,6 +148,7 @@ export async function sessionAccessToken(
 export async function endSession() {
   const current = session
   session = undefined
+  forget()
   if (!current) return undefined
   current.active = false
   try {

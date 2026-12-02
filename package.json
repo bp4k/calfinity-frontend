@@ -16,9 +16,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fluentui/react-components": "^9.75.3",
+    "@fluentui/react-motion": "^9.16.6",
     "date-fns": "^4.4.0",
     "react": "^19.3.1",
     "react-big-calendar": "^1.20.0",
+    "react-bootstrap-icons": "^1.11.6",
     "react-dom": "^19.3.1",
     "serve": "^14.2.5"
   },

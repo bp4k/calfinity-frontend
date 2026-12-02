@@ -1,6 +1,29 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import {
+  Body1,
+  Button,
+  Caption1,
+  Checkbox,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogTitle,
+  Field,
+  Input,
+  Label,
+  type FieldProps,
+  Spinner,
+  Subtitle2,
+  Textarea,
+  Title3,
+  ToggleButton,
+} from '@fluentui/react-components'
+import Icon from './Icons'
+import Modal from './Modal'
 import SourceDateInput from './SourceDateInput'
+import { ChoiceDropdown, DangerButton, ErrorBar } from './ui'
+import type { ChoiceOption } from './ui'
 import { calendarNames } from '../lib/calendar-systems'
 import { api, ApiError, createEventApi } from '../lib/api'
 import type { EventModel, SourceDateDto } from '../lib/api'
@@ -12,6 +35,16 @@ import type {
 import type { Calendar } from '../lib/api/calendars'
 import { eventRequest, weekdays } from '../lib/event-form'
 import type { EventDraft, EventFieldErrors } from '../lib/event-form'
+
+/** One-letter labels for `weekdays` (Monday first); R and U keep Thursday and Sunday distinct. */
+const WEEKDAY_LETTERS = ['M', 'T', 'W', 'R', 'F', 'S', 'U']
+const REPEAT_OPTIONS: ChoiceOption[] = [
+  { value: '', label: 'Does not repeat' },
+  { value: 'DAILY', label: 'Daily' },
+  { value: 'WEEKLY', label: 'Weekly' },
+  { value: 'SELECTED_DAYS', label: 'Selected weekdays' },
+  { value: 'MONTHLY', label: 'Monthly' },
+]
 
 function localDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -67,12 +100,17 @@ export default function EventEditor({
   onCancel,
   onSessionExpired,
   onRefreshCalendars,
+  calendarOptions,
+  onCalendarChange,
 }: {
   calendar: Calendar
   accessToken: string
   eventId?: string
   /** Prefills the dates of a new event (ignored when editing). */
   initialSlot?: EventSlot
+  /** Calendars a new event may be saved to; shows a picker when there are several. */
+  calendarOptions?: Calendar[]
+  onCalendarChange?: (calendarId: string) => void
   onCreated: (event: EventModel) => void
   onCancel: () => void
   onSessionExpired: () => void
@@ -360,10 +398,29 @@ export default function EventEditor({
   if (calendar.currentUserRole === 'VIEWER') return null
   function error(field: string) {
     return errors[field] ? (
-      <p id={`${id}-${field}-error`} className="event-field-error">
+      <Caption1
+        as="p"
+        id={`${id}-${field}-error`}
+        className="event-field-error"
+      >
         {errors[field]}
-      </p>
+      </Caption1>
     ) : null
+  }
+  /** Fluent Field validation props; the summary banner is the only alert. */
+  function fieldError(
+    field: string,
+  ): Pick<FieldProps, 'validationMessage' | 'validationState'> {
+    return errors[field]
+      ? {
+          validationMessage: {
+            children: errors[field],
+            role: undefined,
+            className: 'event-field-error',
+          },
+          validationState: 'error',
+        }
+      : { validationState: 'none' }
   }
   function describedBy(field: string) {
     return errors[field] ? `${id}-${field}-error` : undefined
@@ -377,8 +434,34 @@ export default function EventEditor({
       onSubmit={save}
       noValidate
     >
-      <h3>{eventId ? 'Edit event' : 'Create an event'}</h3>
-      <p className="event-editor-calendar">
+      <Title3 as="h3" className="event-editor-heading">
+        {eventId ? 'Edit event' : 'Create an event'}
+      </Title3>
+      {!eventId && calendarOptions && calendarOptions.length > 1 && (
+        <div className="event-calendar-picker">
+          <Label htmlFor={`${id}-calendar`} className="sr-only">
+            Calendar
+          </Label>
+          <ChoiceDropdown
+            id={`${id}-calendar`}
+            value={calendar.id}
+            disabled={busy}
+            onValueChange={(value) => onCalendarChange?.(value)}
+            options={calendarOptions.map((option) => ({
+              value: option.id,
+              label: option.name,
+              media: (
+                <span
+                  className="color-dot option-dot"
+                  style={{ backgroundColor: option.color }}
+                  aria-hidden="true"
+                />
+              ),
+            }))}
+          />
+        </div>
+      )}
+      <Caption1 as="p" className="event-editor-calendar">
         <span
           className="color-dot"
           style={{ backgroundColor: calendar.color }}
@@ -386,109 +469,120 @@ export default function EventEditor({
         />
         In {calendar.name}. Dates use{' '}
         {calendarNames[draft.sourceSystem ?? 'GREGORIAN']}.
-      </p>
+      </Caption1>
       {original?.recurrence && (
-        <p className="muted">Changes apply to the entire recurring series.</p>
+        <Caption1 as="p" className="muted">
+          Changes apply to the entire recurring series.
+        </Caption1>
       )}
-      {loading && <p role="status">Loading event…</p>}
-      {message && (
-        <div role="alert" className="error">
-          <p>{message}</p>
-          {loadFailed && (
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => {
-                setLoading(true)
-                setLoadFailed(false)
-                setMessage('')
-                setRetry((value) => value + 1)
-              }}
-            >
-              Retry loading event
-            </button>
-          )}
-          {needsRefresh && (
-            <button type="button" onClick={onRefreshCalendars}>
-              Refresh calendars
-            </button>
-          )}
+      {loading && (
+        <div role="status">
+          <Spinner size="tiny" label="Loading event…" />
         </div>
       )}
-      <fieldset disabled={busy || blocked || loading || loadFailed}>
-        <label htmlFor={`${id}-title`}>Event title</label>
-        <input
-          ref={title}
-          className="event-title-input"
-          placeholder="Add title"
-          id={`${id}-title`}
-          value={draft.title}
-          onChange={(event) => change('title', event.target.value)}
-          maxLength={255}
-          required
-          aria-invalid={!!errors.title}
-          aria-describedby={describedBy('title')}
-        />
-        {error('title')}
-        <label htmlFor={`${id}-description`}>Description</label>
-        <textarea
-          id={`${id}-description`}
-          value={draft.description}
-          onChange={(event) => change('description', event.target.value)}
-          rows={3}
-        />
-        <label htmlFor={`${id}-location`}>Location</label>
-        <input
-          id={`${id}-location`}
-          value={draft.location}
-          onChange={(event) => change('location', event.target.value)}
-          maxLength={255}
-          aria-invalid={!!errors.location}
-          aria-describedby={describedBy('location')}
-        />
-        {error('location')}
-        <label htmlFor={`${id}-system`}>Calendar system</label>
-        <select
-          id={`${id}-system`}
-          aria-invalid={!!errors.sourceSystem}
-          aria-describedby={describedBy('sourceSystem')}
-          value={draft.sourceSystem ?? 'GREGORIAN'}
-          onChange={(event) =>
-            change('sourceSystem', event.target.value as CalendarSystem)
+      {message && (
+        <ErrorBar
+          actions={
+            (loadFailed || needsRefresh) && (
+              <>
+                {loadFailed && (
+                  <Button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setLoading(true)
+                      setLoadFailed(false)
+                      setMessage('')
+                      setRetry((value) => value + 1)
+                    }}
+                  >
+                    Retry loading event
+                  </Button>
+                )}
+                {needsRefresh && (
+                  <Button type="button" onClick={onRefreshCalendars}>
+                    Refresh calendars
+                  </Button>
+                )}
+              </>
+            )
           }
         >
-          {Object.entries(calendarNames).map(([system, name]) => (
-            <option key={system} value={system}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <p className="muted">
-          Changing calendar system clears the dates; enter them in the new
-          system. Source dates are preserved when saved.
-        </p>
+          {message}
+        </ErrorBar>
+      )}
+      <fieldset
+        className="plain-fieldset event-fields"
+        disabled={busy || blocked || loading || loadFailed}
+      >
+        <Field label="Event title" {...fieldError('title')}>
+          <Input
+            ref={title}
+            required
+            className="event-title-input"
+            appearance="filled-darker"
+            size="large"
+            placeholder="Add title"
+            id={`${id}-title`}
+            value={draft.title}
+            onChange={(_, data) => change('title', data.value)}
+            maxLength={255}
+          />
+        </Field>
+        <Field label="Description">
+          <Textarea
+            id={`${id}-description`}
+            value={draft.description}
+            onChange={(_, data) => change('description', data.value)}
+            rows={3}
+            resize="vertical"
+          />
+        </Field>
+        <Field label="Location" {...fieldError('location')}>
+          <Input
+            id={`${id}-location`}
+            value={draft.location}
+            onChange={(_, data) => change('location', data.value)}
+            maxLength={255}
+            contentBefore={<Icon name="location" size={14} />}
+          />
+        </Field>
+        <Field
+          label="Calendar system"
+          hint="Changing calendar system clears the dates; enter them in the new system. Source dates are preserved when saved."
+          {...fieldError('sourceSystem')}
+        >
+          <ChoiceDropdown
+            id={`${id}-system`}
+            value={draft.sourceSystem ?? 'GREGORIAN'}
+            onValueChange={(value) =>
+              change('sourceSystem', value as CalendarSystem)
+            }
+            options={Object.entries(calendarNames).map(([system, name]) => ({
+              value: system,
+              label: name,
+            }))}
+          />
+        </Field>
         {draft.sourceSystem === 'HIJRI' && (
-          <p className="muted">
+          <Caption1 as="p" className="muted">
             Uses the Umm al-Qura calendar. The server validates supported years
             and 29/30-day month lengths.
-          </p>
+          </Caption1>
         )}
         {draft.sourceSystem === 'MALAYALAM' && (
-          <p className="muted">
+          <Caption1 as="p" className="muted">
             Use the current Kollam year, with Chingam as month 1. The Malayali
             variant may differ from a printed Kerala almanac. Months may have
             day 32.
-          </p>
+          </Caption1>
         )}
-        {error('sourceSystem')}
-        <label className="event-checkbox">
-          <input
-            type="checkbox"
-            checked={draft.allDay}
-            onChange={(event) => change('allDay', event.target.checked)}
-          />
-          All-day event
-        </label>
+        <Checkbox
+          className="event-checkbox"
+          label="All-day event"
+          checked={draft.allDay}
+          onChange={(_, data) => change('allDay', data.checked === true)}
+        />
         <div className="event-date-grid">
           <div>
             <SourceDateInput
@@ -503,9 +597,9 @@ export default function EventEditor({
             />
           </div>
           {!draft.allDay && (
-            <div>
-              <label htmlFor={`${id}-start-time`}>Start time</label>
-              <input
+            <div className="field-column">
+              <Label htmlFor={`${id}-start-time`}>Start time</Label>
+              <Input
                 id={`${id}-start-time`}
                 type={
                   (draft.startTime.split('.')[1]?.length ?? 0) > 3
@@ -514,7 +608,7 @@ export default function EventEditor({
                 }
                 step="0.001"
                 value={draft.startTime}
-                onChange={(event) => change('startTime', event.target.value)}
+                onChange={(_, data) => change('startTime', data.value)}
                 required
                 aria-invalid={!!errors.sourceStart}
                 aria-describedby={describedBy('sourceStart')}
@@ -536,9 +630,9 @@ export default function EventEditor({
             />
           </div>
           {!draft.allDay && (
-            <div>
-              <label htmlFor={`${id}-end-time`}>End time</label>
-              <input
+            <div className="field-column">
+              <Label htmlFor={`${id}-end-time`}>End time</Label>
+              <Input
                 id={`${id}-end-time`}
                 type={
                   (draft.endTime.split('.')[1]?.length ?? 0) > 3
@@ -547,96 +641,114 @@ export default function EventEditor({
                 }
                 step="0.001"
                 value={draft.endTime}
-                onChange={(event) => change('endTime', event.target.value)}
+                onChange={(_, data) => change('endTime', data.value)}
                 aria-invalid={!!errors.sourceEnd}
                 aria-describedby={describedBy('sourceEnd')}
               />
             </div>
           )}
         </div>
-        <p className="muted">
+        <Caption1 as="p" className="muted">
           {draft.allDay
             ? 'The end date is the first day after the event. Leave it blank for a one-day event.'
             : 'For an event without an end time, leave both end fields blank.'}
-        </p>
+        </Caption1>
         {error('sourceEnd')}
         {!draft.allDay && (
-          <>
-            <label htmlFor={`${id}-zone`}>Time zone</label>
-            <input
+          <div className="field-column">
+            <Label htmlFor={`${id}-zone`}>Time zone</Label>
+            <Input
               id={`${id}-zone`}
               value={draft.timeZone}
-              onChange={(event) => change('timeZone', event.target.value)}
+              onChange={(_, data) => change('timeZone', data.value)}
               placeholder="e.g. America/New_York"
               required
+              contentBefore={<Icon name="clock" size={14} />}
               aria-invalid={!!errors.timeZone}
               aria-describedby={describedBy('timeZone')}
             />
             {error('timeZone')}
-          </>
+          </div>
         )}
-        <fieldset aria-describedby={describedBy('recurrence')}>
-          <legend>Recurrence</legend>
-          <label htmlFor={`${id}-repeat`}>Repeat</label>
-          <select
-            id={`${id}-repeat`}
-            value={draft.repeat ?? ''}
-            onChange={(event) =>
-              change('repeat', event.target.value as RecurrenceFrequency | '')
-            }
-          >
-            <option value="">Does not repeat</option>
-            <option value="DAILY">Daily</option>
-            <option value="WEEKLY">Weekly</option>
-            <option value="SELECTED_DAYS">Selected weekdays</option>
-            <option value="MONTHLY">Monthly</option>
-          </select>
+        <fieldset
+          className="plain-fieldset recurrence-fields"
+          aria-describedby={describedBy('recurrence')}
+        >
+          <legend>
+            <Subtitle2>Recurrence</Subtitle2>
+          </legend>
+          <div className="field-column">
+            <Label htmlFor={`${id}-repeat`}>Repeat</Label>
+            <ChoiceDropdown
+              id={`${id}-repeat`}
+              value={draft.repeat ?? ''}
+              onValueChange={(value) =>
+                change('repeat', value as RecurrenceFrequency | '')
+              }
+              options={REPEAT_OPTIONS}
+            />
+          </div>
           {draft.repeat && (
             <>
-              <label htmlFor={`${id}-interval`}>Repeat interval</label>
-              <input
-                id={`${id}-interval`}
-                type="number"
-                min="1"
-                step="1"
-                value={draft.repeatInterval ?? '1'}
-                onChange={(event) =>
-                  change('repeatInterval', event.target.value)
-                }
-              />
+              <div className="field-column">
+                <Label htmlFor={`${id}-interval`}>Repeat interval</Label>
+                <Input
+                  id={`${id}-interval`}
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={draft.repeatInterval ?? '1'}
+                  onChange={(_, data) => change('repeatInterval', data.value)}
+                />
+              </div>
               {draft.repeat === 'SELECTED_DAYS' && (
-                <fieldset>
-                  <legend>Weekdays</legend>
-                  {weekdays.map((day) => (
-                    <label key={day}>
-                      <input
-                        type="checkbox"
-                        checked={draft.repeatDays?.includes(day) ?? false}
-                        onChange={(event) =>
-                          change(
-                            'repeatDays',
-                            event.target.checked
-                              ? [...(draft.repeatDays ?? []), day]
-                              : (draft.repeatDays ?? []).filter(
-                                  (value) => value !== day,
-                                ),
-                          )
-                        }
-                      />
-                      {day[0] + day.slice(1).toLowerCase()}
-                    </label>
-                  ))}
+                <fieldset className="plain-fieldset weekday-toggles">
+                  <legend>
+                    <Label>Weekdays</Label>
+                  </legend>
+                  <div className="weekday-toggle-row">
+                    {weekdays.map((day, index) => {
+                      const dayName = day[0] + day.slice(1).toLowerCase()
+                      const checked = draft.repeatDays?.includes(day) ?? false
+                      return (
+                        <ToggleButton
+                          key={day}
+                          type="button"
+                          shape="circular"
+                          appearance={checked ? 'primary' : 'secondary'}
+                          className="weekday-toggle"
+                          aria-label={dayName}
+                          title={dayName}
+                          checked={checked}
+                          onClick={() =>
+                            change(
+                              'repeatDays',
+                              checked
+                                ? (draft.repeatDays ?? []).filter(
+                                    (value) => value !== day,
+                                  )
+                                : [...(draft.repeatDays ?? []), day],
+                            )
+                          }
+                        >
+                          {WEEKDAY_LETTERS[index]}
+                        </ToggleButton>
+                      )
+                    })}
+                  </div>
                 </fieldset>
               )}
-              <label htmlFor={`${id}-count`}>Occurrence count</label>
-              <input
-                id={`${id}-count`}
-                type="number"
-                min="1"
-                step="1"
-                value={draft.repeatCount ?? ''}
-                onChange={(event) => change('repeatCount', event.target.value)}
-              />
+              <div className="field-column">
+                <Label htmlFor={`${id}-count`}>Occurrence count</Label>
+                <Input
+                  id={`${id}-count`}
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={draft.repeatCount ?? ''}
+                  onChange={(_, data) => change('repeatCount', data.value)}
+                />
+              </div>
               <SourceDateInput
                 id={`${id}-until`}
                 label="Repeat until (inclusive)"
@@ -646,28 +758,32 @@ export default function EventEditor({
                 invalid={!!errors.recurrence}
                 describedBy={describedBy('recurrence')}
               />
-              <p>
+              <Caption1 as="p" className="muted">
                 Enter a count, an end date, or both. The earlier limit wins. The
                 first event counts; monthly repeats use the selected calendar
                 and skip months without that date. Weekdays refer to the actual
                 day of the week after conversion.
-              </p>
-              <button
+              </Caption1>
+              <Button
                 type="button"
+                className="preview-button"
                 disabled={previewBusy}
+                icon={previewBusy ? <Spinner size="tiny" /> : undefined}
                 onClick={previewRecurrence}
               >
                 {previewBusy ? 'Loading preview...' : 'Preview recurrence'}
-              </button>
+              </Button>
             </>
           )}
           {error('recurrence')}
         </fieldset>
       </fieldset>
-      {previewError && <p role="alert">{previewError}</p>}
+      {previewError && <ErrorBar>{previewError}</ErrorBar>}
       {preview && (
-        <section aria-label="Recurrence preview">
-          <p>{preview.length} occurrences. Preview does not save changes.</p>
+        <section aria-label="Recurrence preview" className="recurrence-preview">
+          <Body1 as="p">
+            {preview.length} occurrences. Preview does not save changes.
+          </Body1>
           <ol>
             {preview.slice(0, 20).map((occurrence) => (
               <li key={occurrence.gregorianStart}>
@@ -693,37 +809,47 @@ export default function EventEditor({
               </li>
             ))}
           </ol>
-          {preview.length > 20 && <p>Showing the first 20 occurrences.</p>}
+          {preview.length > 20 && (
+            <Caption1 as="p">Showing the first 20 occurrences.</Caption1>
+          )}
         </section>
       )}
-      <div className="actions">
-        <button
-          className="primary"
+      <div className="actions event-editor-actions">
+        <Button
+          appearance="primary"
           type="submit"
           disabled={busy || blocked || loading || loadFailed}
         >
           {busy ? 'Saving event…' : 'Save event'}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           disabled={busy}
           onClick={() => (dirty ? setConfirmDiscard(true) : onCancel())}
         >
           Cancel event
-        </button>
+        </Button>
       </div>
       {confirmDiscard && (
-        <section className="delete-confirm" aria-label="Discard event changes">
-          <p>Discard these unsaved event changes?</p>
-          <div className="actions">
-            <button type="button" onClick={onCancel}>
-              Discard event
-            </button>
-            <button type="button" onClick={() => setConfirmDiscard(false)}>
-              Keep editing
-            </button>
-          </div>
-        </section>
+        <Modal
+          label="Unsaved changes"
+          onDismiss={() => setConfirmDiscard(false)}
+        >
+          <DialogBody aria-label="Discard event changes">
+            <DialogTitle>Discard changes?</DialogTitle>
+            <DialogContent>
+              <Body1 as="p">Discard these unsaved event changes?</Body1>
+            </DialogContent>
+            <DialogActions>
+              <Button type="button" onClick={() => setConfirmDiscard(false)}>
+                Keep editing
+              </Button>
+              <DangerButton type="button" onClick={onCancel}>
+                Discard event
+              </DangerButton>
+            </DialogActions>
+          </DialogBody>
+        </Modal>
       )}
     </form>
   )

@@ -1,6 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  Button,
+  Caption1,
+  Card,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogTitle,
+  FluentProvider,
+  LargeTitle,
+  Spinner,
+  Subtitle2,
+  Title3,
+  webDarkTheme,
+  webLightTheme,
+} from '@fluentui/react-components'
+import { MotionBehaviourProvider } from '@fluentui/react-motion'
 import CalendarWorkspace from './pages/CalendarWorkspace'
 import Icon from './components/Icons'
+import LocalSettingsDialog from './components/LocalSettingsDialog'
+import Modal from './components/Modal'
+import ProfileMenu from './components/ProfileMenu'
+import { ErrorBar } from './components/ui'
+import { applySettings, loadSettings, saveSettings } from './lib/local-settings'
 import { beginLogin, getProfile } from './lib/auth'
 import type { LoginResult, Profile } from './lib/auth'
 import { api } from './lib/api'
@@ -25,32 +47,11 @@ function Logo() {
       aria-hidden="true"
       focusable="false"
     >
-      <rect x="3" y="5" width="30" height="28" rx="6" fill="var(--primary)" />
-      <rect
-        x="3"
-        y="5"
-        width="30"
-        height="9"
-        rx="6"
-        fill="var(--primary-strong)"
-      />
-      <rect x="3" y="10" width="30" height="4" fill="var(--primary-strong)" />
-      <rect
-        x="10"
-        y="2"
-        width="3"
-        height="7"
-        rx="1.5"
-        fill="var(--primary-strong)"
-      />
-      <rect
-        x="23"
-        y="2"
-        width="3"
-        height="7"
-        rx="1.5"
-        fill="var(--primary-strong)"
-      />
+      <rect className="logo-body" x="3" y="5" width="30" height="28" rx="6" />
+      <rect className="logo-band" x="3" y="5" width="30" height="9" rx="6" />
+      <rect className="logo-band" x="3" y="10" width="30" height="4" />
+      <rect className="logo-band" x="10" y="2" width="3" height="7" rx="1.5" />
+      <rect className="logo-band" x="23" y="2" width="3" height="7" rx="1.5" />
       <text
         x="18"
         y="28.5"
@@ -74,6 +75,14 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(prefersOpenSidebar)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [calDavOpen, setCalDavOpen] = useState(false)
+  const [settings, setSettings] = useState(loadSettings)
+
+  useEffect(() => {
+    applySettings(settings)
+    saveSettings(settings)
+  }, [settings])
 
   useEffect(() => {
     if (!auth.accessToken) return
@@ -127,6 +136,7 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
     setProfile(null)
     setProfileError(false)
     setConfirmLogout(false)
+    setCalDavOpen(false)
     setMessage('Signed out.')
     try {
       const refreshToken = await token
@@ -156,128 +166,168 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
   }
 
   const showWorkspace = !!auth.accessToken && !!profile && !profileError
-  const initial = (profile?.first_name || profile?.email || '?')
-    .charAt(0)
-    .toUpperCase()
+  const systemDark = useSystemDark()
+  const darkMode =
+    settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
 
   return (
-    <main className={showWorkspace ? 'app is-workspace' : 'app'}>
-      <header className="topbar">
-        {showWorkspace && (
-          <button
-            className="icon-button"
-            aria-label="Main menu"
-            title="Main menu"
-            aria-expanded={sidebarOpen}
-            aria-controls="calendar-sidebar"
-            onClick={() => setSidebarOpen((value) => !value)}
-          >
-            <Icon name="menu" size={24} />
-          </button>
-        )}
-        <div className="brand">
-          <Logo />
-          <h1>Calfinity</h1>
-          <p className="brand-tagline">Your calendars, connected.</p>
-        </div>
-        <section aria-label="Account" className="account">
-          {auth.accessToken &&
-            !profileError &&
-            (profile ? (
-              <div className="account-chip">
-                <div className="account-text">
-                  <p>
-                    Signed in
-                    {profile.first_name ? ` as ${profile.first_name}` : ''}.
-                  </p>
-                  {profile.email && <p className="muted">{profile.email}</p>}
+    <FluentProvider theme={darkMode ? webDarkTheme : webLightTheme}>
+      <MotionBehaviourProvider
+        value={settings.reduceMotion ? 'skip' : 'default'}
+      >
+        <main className={showWorkspace ? 'app is-workspace' : 'app'}>
+          <header className="topbar">
+            {showWorkspace && (
+              <Button
+                appearance="subtle"
+                size="large"
+                icon={<Icon name="menu" size={22} />}
+                aria-label="Main menu"
+                title="Main menu"
+                aria-expanded={sidebarOpen}
+                aria-controls="calendar-sidebar"
+                onClick={() => setSidebarOpen((value) => !value)}
+              />
+            )}
+            <div className="brand">
+              <Logo />
+              <Title3 as="h1" className="brand-name">
+                Calfinity
+              </Title3>
+              <Caption1 as="p" className="brand-tagline">
+                Your calendars, connected.
+              </Caption1>
+            </div>
+            <section aria-label="Account" className="account">
+              {auth.accessToken && !profile && !profileError && (
+                <div role="status">
+                  <Spinner size="tiny" label="Loading your profile…" />
                 </div>
-                <span
-                  className="avatar"
-                  aria-hidden="true"
-                  title={profile.email ?? undefined}
-                >
-                  {initial}
-                </span>
-              </div>
-            ) : (
-              <p role="status" className="muted">
-                Loading your profile…
-              </p>
-            ))}
-          {auth.accessToken && (
-            <button onClick={() => setConfirmLogout(true)}>Sign out</button>
+              )}
+              {auth.accessToken && (
+                <ProfileMenu
+                  profile={profile}
+                  onLocalSettings={() => setSettingsOpen(true)}
+                  onConnectApp={
+                    showWorkspace ? () => setCalDavOpen(true) : undefined
+                  }
+                  onSignOut={() => setConfirmLogout(true)}
+                  signOutDisabled={signingOut}
+                />
+              )}
+            </section>
+          </header>
+
+          {confirmLogout && (
+            <Modal label="Sign out" onDismiss={() => setConfirmLogout(false)}>
+              <DialogBody>
+                <DialogTitle>Sign out?</DialogTitle>
+                <DialogContent>
+                  Unsaved changes will be discarded. Requests already sent may
+                  still complete.
+                </DialogContent>
+                <DialogActions>
+                  <Button onClick={() => setConfirmLogout(false)}>
+                    Stay signed in
+                  </Button>
+                  <Button appearance="primary" onClick={() => void logout()}>
+                    Confirm sign out
+                  </Button>
+                </DialogActions>
+              </DialogBody>
+            </Modal>
           )}
-        </section>
-      </header>
+          {settingsOpen && (
+            <LocalSettingsDialog
+              settings={settings}
+              onChange={setSettings}
+              onClose={() => setSettingsOpen(false)}
+            />
+          )}
 
-      {confirmLogout && (
-        <section className="banner" aria-label="Confirm sign out">
-          <p>
-            Sign out? Unsaved changes will be discarded. Requests already sent
-            may still complete.
-          </p>
-          <button onClick={() => void logout()}>Confirm sign out</button>
-          <button onClick={() => setConfirmLogout(false)}>
-            Stay signed in
-          </button>
-        </section>
-      )}
-
-      {message && (
-        <p role="alert" className="banner error">
-          {message}
-        </p>
-      )}
-      {profileError && (
-        <div className="banner error">
-          <p role="alert">Unable to load your profile. Please sign in again.</p>
-          <button onClick={login}>Sign in to Calfinity</button>
-        </div>
-      )}
-
-      {showWorkspace ? (
-        <CalendarWorkspace
-          key={auth.accessToken}
-          accessToken={auth.accessToken!}
-          onLogin={login}
-          sidebarOpen={sidebarOpen}
-          onSidebarClose={() => setSidebarOpen(false)}
-        />
-      ) : !auth.accessToken ? (
-        <section className="welcome" aria-label="Welcome">
-          <div className="welcome-copy">
-            <h2>
-              A little more organized.
-              <br />A lot more connected.
-            </h2>
-            <p>Sign in to manage your personal and shared calendars.</p>
-            <button
-              className="primary large"
-              disabled={signingOut}
-              onClick={login}
+          {message && <ErrorBar className="banner">{message}</ErrorBar>}
+          {profileError && (
+            <ErrorBar
+              className="banner"
+              actions={
+                <Button appearance="primary" onClick={login}>
+                  Sign in to Calfinity
+                </Button>
+              }
             >
-              Sign in to Calfinity
-            </button>
-          </div>
-          <div className="welcome-art" aria-hidden="true">
-            <div className="welcome-art-header">
-              {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, index) => (
-                <span key={index}>{day}</span>
-              ))}
-            </div>
-            <div className="welcome-art-grid">
-              <span className="art-event a">Stand-up</span>
-              <span className="art-event b">Lunch with Sam</span>
-              <span className="art-event c">Study group</span>
-              <span className="art-event d">Family dinner</span>
-              <span className="art-event e">Gym</span>
-            </div>
-          </div>
-        </section>
-      ) : null}
-    </main>
+              Unable to load your profile. Please sign in again.
+            </ErrorBar>
+          )}
+
+          {showWorkspace ? (
+            <CalendarWorkspace
+              key={auth.accessToken}
+              accessToken={auth.accessToken!}
+              onLogin={login}
+              sidebarOpen={sidebarOpen}
+              onSidebarClose={() => setSidebarOpen(false)}
+              calDavOpen={calDavOpen}
+              onCalDavClose={() => setCalDavOpen(false)}
+            />
+          ) : !auth.accessToken ? (
+            <section className="welcome" aria-label="Welcome">
+              <div className="welcome-copy">
+                <LargeTitle as="h2" className="welcome-title">
+                  A little more organized.
+                  <br />A lot more connected.
+                </LargeTitle>
+                <Subtitle2 as="p" className="welcome-lead">
+                  Sign in to manage your personal and shared calendars.
+                </Subtitle2>
+                <Button
+                  appearance="primary"
+                  size="large"
+                  shape="circular"
+                  disabled={signingOut}
+                  onClick={login}
+                >
+                  Sign in to Calfinity
+                </Button>
+              </div>
+              <Card className="welcome-art" aria-hidden="true">
+                <div className="welcome-art-header">
+                  {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, index) => (
+                    <span key={index}>{day}</span>
+                  ))}
+                </div>
+                <div className="welcome-art-grid">
+                  <span className="art-event a">Stand-up</span>
+                  <span className="art-event b">Lunch with Sam</span>
+                  <span className="art-event c">Study group</span>
+                  <span className="art-event d">Family dinner</span>
+                  <span className="art-event e">Gym</span>
+                </div>
+              </Card>
+            </section>
+          ) : null}
+        </main>
+      </MotionBehaviourProvider>
+    </FluentProvider>
   )
+}
+
+/** Whether the device prefers a dark color scheme, kept up to date. */
+function useSystemDark() {
+  return useSyncExternalStore(
+    (notify) => {
+      const query = darkQuery()
+      query?.addEventListener('change', notify)
+      return () => query?.removeEventListener('change', notify)
+    },
+    () => darkQuery()?.matches ?? false,
+    () => false,
+  )
+}
+function darkQuery() {
+  return typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : null
 }
 
 export default App

@@ -10,6 +10,19 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import EventEditor from './EventEditor'
+import { chooseOption, selectedOption } from '../test-utils/fluent'
+
+const REPEAT_LABELS: Record<string, string> = {
+  '': 'Does not repeat',
+  DAILY: 'Daily',
+  WEEKLY: 'Weekly',
+  SELECTED_DAYS: 'Selected weekdays',
+  MONTHLY: 'Monthly',
+}
+const SYSTEM_LABELS: Record<string, string> = {
+  HIJRI: 'Hijri (Umm al-Qura)',
+  MALAYALAM: 'Malayalam (Kollam)',
+}
 import type { Calendar } from '../lib/api/calendars'
 
 const calendar: Calendar = {
@@ -341,9 +354,9 @@ it.each(['HIJRI', 'MALAYALAM'])(
     fetcher.mockResolvedValueOnce(json({ ...storedEvent, sourceSystem }))
     mount('OWNER', storedEvent.id)
     await waitFor(() =>
-      expect(
-        (screen.getByLabelText('Calendar system') as HTMLSelectElement).value,
-      ).toBe(sourceSystem),
+      expect(selectedOption('Calendar system')).toBe(
+        SYSTEM_LABELS[sourceSystem],
+      ),
     )
     expect(
       (screen.getByRole('button', { name: 'Save event' }) as HTMLButtonElement)
@@ -373,9 +386,7 @@ it.each(['DAILY', 'WEEKLY', 'SELECTED_DAYS', 'MONTHLY'])(
       .mockResolvedValueOnce(json(storedEvent, 201))
     const view = mount()
     await fill()
-    fireEvent.change(screen.getByLabelText('Repeat'), {
-      target: { value: frequency },
-    })
+    await chooseOption('Repeat', REPEAT_LABELS[frequency])
     if (frequency === 'SELECTED_DAYS')
       await userEvent.click(screen.getByLabelText('Monday'))
     fireEvent.change(screen.getByLabelText('Occurrence count'), {
@@ -429,9 +440,7 @@ it('supports an end-date-only rule and previews an optional all-day end as one d
   fireEvent.change(screen.getByLabelText('End date (exclusive)'), {
     target: { value: '' },
   })
-  fireEvent.change(screen.getByLabelText('Repeat'), {
-    target: { value: 'DAILY' },
-  })
+  await chooseOption('Repeat', 'Daily')
   fireEvent.change(screen.getByLabelText('Occurrence count'), {
     target: { value: '' },
   })
@@ -471,16 +480,11 @@ it.each([false, true])(
     expect(
       await screen.findByText('Changes apply to the entire recurring series.'),
     ).toBeTruthy()
-    expect((screen.getByLabelText('Repeat') as HTMLSelectElement).value).toBe(
-      'SELECTED_DAYS',
+    expect(selectedOption('Repeat')).toBe('Selected weekdays')
+    expect(screen.getByLabelText('Friday').getAttribute('aria-pressed')).toBe(
+      'true',
     )
-    expect((screen.getByLabelText('Friday') as HTMLInputElement).checked).toBe(
-      true,
-    )
-    if (remove)
-      fireEvent.change(screen.getByLabelText('Repeat'), {
-        target: { value: '' },
-      })
+    if (remove) await chooseOption('Repeat', 'Does not repeat')
     await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
     await waitFor(() => expect(view.onCreated).toHaveBeenCalledOnce())
     const body = JSON.parse(fetcher.mock.calls[1][1].body)
@@ -493,9 +497,7 @@ it.each([false, true])(
 it('rejects invalid recurrence before preview or save (BB-11)', async () => {
   mount()
   await fill()
-  fireEvent.change(screen.getByLabelText('Repeat'), {
-    target: { value: 'WEEKLY' },
-  })
+  await chooseOption('Repeat', 'Weekly')
   fireEvent.change(screen.getByLabelText('Repeat until (inclusive)'), {
     target: { value: '2026-11-29' },
   })
@@ -519,9 +521,7 @@ it('cancels preview on draft change and unmount, ignoring late responses', async
   )
   const view = mount()
   await fill()
-  fireEvent.change(screen.getByLabelText('Repeat'), {
-    target: { value: 'WEEKLY' },
-  })
+  await chooseOption('Repeat', 'Weekly')
   await userEvent.click(
     screen.getByRole('button', { name: 'Preview recurrence' }),
   )
@@ -556,9 +556,7 @@ it.each([400, 401, 503])(
     fetcher.mockResolvedValue(json({ message: 'Preview rejected' }, status))
     const view = mount()
     await fill()
-    fireEvent.change(screen.getByLabelText('Repeat'), {
-      target: { value: 'WEEKLY' },
-    })
+    await chooseOption('Repeat', 'Weekly')
     await userEvent.click(
       screen.getByRole('button', { name: 'Preview recurrence' }),
     )

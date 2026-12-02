@@ -24,6 +24,10 @@ const profile = {
   last_name: 'Lee',
   email: 'alex@example.com',
 }
+async function chooseAccountAction(name: string) {
+  await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+  await userEvent.click(screen.getByRole('menuitem', { name }))
+}
 it('starts login from the welcome page', async () => {
   render(<App initialAuth={{ accessToken: null, message: '' }} />)
   await userEvent.click(
@@ -39,10 +43,44 @@ it('loads the profile using callback credentials', async () => {
   vi.mocked(getProfile).mockResolvedValue(profile)
   render(<App initialAuth={{ accessToken: 'test', message: '' }} />)
   expect(screen.getByRole('status').textContent).toBe('Loading your profile…')
-  expect(await screen.findByText('Signed in as Alex.')).toBeTruthy()
+  expect(await screen.findByText('Calendar workspace')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+  expect(screen.getByText('Hi, Alex!')).toBeTruthy()
   expect(screen.getByText('alex@example.com')).toBeTruthy()
-  expect(screen.getByText('Calendar workspace')).toBeTruthy()
+  expect(
+    screen.getAllByRole('menuitem').map((item) => item.textContent),
+  ).toEqual(['Local settings', 'Connect a calendar app', 'Sign out'])
   expect(getProfile).toHaveBeenCalledWith('test', expect.any(AbortSignal))
+})
+it('saves the theme and animation settings in this browser only', async () => {
+  vi.mocked(getProfile).mockResolvedValue(profile)
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  const stored = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key),
+  })
+  render(<App initialAuth={{ accessToken: 'test', message: '' }} />)
+  await screen.findByText('Calendar workspace')
+  await chooseAccountAction('Local settings')
+  expect(
+    (screen.getByRole('radio', { name: /System/ }) as HTMLInputElement).checked,
+  ).toBe(true)
+  await userEvent.click(screen.getByRole('radio', { name: /Dark/ }))
+  await userEvent.click(screen.getByLabelText('Disable animations'))
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(document.documentElement.dataset.motion).toBe('reduced')
+  expect(JSON.parse(stored.get('calfinity.local-settings')!)).toEqual({
+    theme: 'dark',
+    reduceMotion: true,
+  })
+  await userEvent.click(screen.getByRole('radio', { name: /System/ }))
+  expect(document.documentElement.dataset.theme).toBeUndefined()
+  await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(fetcher).not.toHaveBeenCalled()
 })
 it('shows profile failures and lets the user start login again', async () => {
   vi.mocked(getProfile).mockRejectedValue(new Error('Failed'))
@@ -104,11 +142,13 @@ it('can cancel sign-out, then clears the workspace and revokes refresh credentia
     />,
   )
   await screen.findByText('Calendar workspace')
-  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await chooseAccountAction('Sign out')
+  expect(screen.getByRole('dialog', { name: 'Sign out' })).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Stay signed in' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByText('Calendar workspace')).toBeTruthy()
   expect(fetcher).not.toHaveBeenCalled()
-  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await chooseAccountAction('Sign out')
   await userEvent.click(
     screen.getByRole('button', { name: 'Confirm sign out' }),
   )
@@ -134,7 +174,7 @@ it('keeps the user signed out locally when server revocation fails', async () =>
     />,
   )
   await screen.findByText('Calendar workspace')
-  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await chooseAccountAction('Sign out')
   await userEvent.click(
     screen.getByRole('button', { name: 'Confirm sign out' }),
   )
@@ -186,7 +226,7 @@ it('preserves an open draft during refresh and revokes the rotated token on sign
   expect(fetcher.mock.calls[1][1].headers.get('Authorization')).toBe(
     'Bearer rotated',
   )
-  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await chooseAccountAction('Sign out')
   await userEvent.click(
     screen.getByRole('button', { name: 'Confirm sign out' }),
   )

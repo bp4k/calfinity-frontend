@@ -23,8 +23,9 @@ function mount() {
   return render(
     <CalendarDisplay
       accessToken="token"
-      calendarId="calendar"
-      color="#225e50"
+      calendars={[
+        { id: 'calendar', name: 'Team', color: '#225e50', editable: true },
+      ]}
       onLogin={onLogin}
     />,
   )
@@ -84,89 +85,82 @@ it('ignores an obsolete response after navigating to another month', async () =>
   expect(firstOptions.signal.aborted).toBe(true)
 })
 
-it('exports exactly the loaded occurrence range, including an empty calendar', async () => {
-  const ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n'
-  fetcher
-    .mockResolvedValueOnce(json([]))
-    .mockResolvedValueOnce(
-      new Response(ics, { headers: { 'Content-Type': 'text/calendar' } }),
-    )
-  const createUrl = vi.fn().mockReturnValue('blob:export')
-  const originalCreate = URL.createObjectURL,
-    originalRevoke = URL.revokeObjectURL
-  URL.createObjectURL = createUrl
-  URL.revokeObjectURL = vi.fn()
-  const click = vi
-    .spyOn(HTMLAnchorElement.prototype, 'click')
-    .mockImplementation(() => {})
-  try {
-    mount()
-    await screen.findByText('No events in this range.')
-    fireEvent.click(screen.getByRole('button', { name: 'Export .ics' }))
-    await screen.findByText(/Download requested/)
-    const occurrenceUrl = new URL(fetcher.mock.calls[0][0], 'http://localhost')
-    const exportUrl = new URL(fetcher.mock.calls[1][0], 'http://localhost')
-    expect(exportUrl.pathname).toBe('/api/v1/calendars/calendar/calendar.ics')
-    expect(exportUrl.search).toBe(occurrenceUrl.search)
-    expect(fetcher.mock.calls[1][1].headers.get('Authorization')).toBe(
-      'Bearer token',
-    )
-    expect(click).toHaveBeenCalledOnce()
-  } finally {
-    URL.createObjectURL = originalCreate
-    URL.revokeObjectURL = originalRevoke
-    click.mockRestore()
-  }
-})
-
-it('cancels export on range navigation and never downloads an obsolete file', async () => {
-  let finishExport!: (response: Response) => void
-  fetcher
-    .mockResolvedValueOnce(json([]))
-    .mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          finishExport = resolve
-        }),
-    )
-    .mockResolvedValueOnce(json([]))
-  const click = vi
-    .spyOn(HTMLAnchorElement.prototype, 'click')
-    .mockImplementation(() => {})
-  try {
-    mount()
-    await screen.findByText('No events in this range.')
-    fireEvent.click(screen.getByRole('button', { name: 'Export .ics' }))
-    const signal = fetcher.mock.calls[1][1].signal as AbortSignal
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    expect(signal.aborted).toBe(true)
-    await screen.findByText('No events in this range.')
-    await act(async () =>
-      finishExport(
-        new Response('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', {
-          headers: { 'Content-Type': 'text/calendar' },
-        }),
-      ),
-    )
-    expect(click).not.toHaveBeenCalled()
-    expect(screen.queryByText(/Download requested/)).toBeNull()
-    expect(
-      (screen.getByRole('button', { name: 'Export .ics' }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false)
-  } finally {
-    click.mockRestore()
-  }
-})
-
-it('passes export session expiry through the existing calendar sign-in callback', async () => {
-  fetcher.mockResolvedValueOnce(json([])).mockResolvedValueOnce(json({}, 401))
-  mount()
-  await screen.findByText('No events in this range.')
-  fireEvent.click(screen.getByRole('button', { name: 'Export .ics' }))
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Sign in to export' }),
+it('overlays several calendars, colors events by calendar, and edits only writable ones', async () => {
+  fetcher.mockImplementation(async (url: string) =>
+    json(
+      url.includes('/calendars/shared/')
+        ? [
+            {
+              ...event,
+              eventId: 'shared-event',
+              calendarId: 'shared',
+              title: 'Choir practice',
+            },
+          ]
+        : [event],
+    ),
   )
-  expect(onLogin).toHaveBeenCalledOnce()
+  const onEdit = vi.fn()
+  render(
+    <CalendarDisplay
+      accessToken="token"
+      calendars={[
+        { id: 'calendar', name: 'Team', color: '#225e50', editable: true },
+        { id: 'shared', name: 'Choir', color: '#d50000', editable: false },
+      ]}
+      onLogin={onLogin}
+      onEdit={onEdit}
+    />,
+  )
+  const retreat = (await screen.findAllByText('Team retreat'))[0]
+  const choir = (await screen.findAllByText('Choir practice'))[0]
   expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(
+    (retreat.closest('.rbc-event') as HTMLElement).style.getPropertyValue(
+      '--calendar-color',
+    ),
+  ).toBe('#225e50')
+  expect(
+    (choir.closest('.rbc-event') as HTMLElement).style.getPropertyValue(
+      '--calendar-color',
+    ),
+  ).toBe('#d50000')
+
+  fireEvent.click(choir)
+  expect(screen.getByLabelText('Event details').textContent).toContain('Choir')
+  expect(screen.queryByRole('button', { name: 'Edit event' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  fireEvent.click(retreat)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit event' }))
+  expect(onEdit).toHaveBeenCalledWith('event', 'calendar')
+})
+
+it('keeps other calendars visible when one fails to load', async () => {
+  fetcher.mockImplementation(async (url: string) =>
+    url.includes('/calendars/shared/') ? json({}, 403) : json([event]),
+  )
+  render(
+    <CalendarDisplay
+      accessToken="token"
+      calendars={[
+        { id: 'calendar', name: 'Team', color: '#225e50', editable: true },
+        { id: 'shared', name: 'Choir', color: '#d50000', editable: false },
+      ]}
+      onLogin={onLogin}
+    />,
+  )
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'You no longer have access to this calendar.',
+  )
+  expect(screen.getAllByText('Team retreat').length).toBeGreaterThan(0)
+})
+
+it('asks to turn on a calendar when none are selected', () => {
+  render(
+    <CalendarDisplay accessToken="token" calendars={[]} onLogin={onLogin} />,
+  )
+  expect(
+    screen.getByText('No calendars selected. Turn one on in the sidebar.'),
+  ).toBeTruthy()
+  expect(fetcher).not.toHaveBeenCalled()
 })

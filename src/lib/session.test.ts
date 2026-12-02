@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApiClient, ApiError } from './api/client'
-import { endSession, startSession, sessionAccessToken } from './session'
+import {
+  endSession,
+  restoreSession,
+  startSession,
+  sessionAccessToken,
+} from './session'
 
 afterEach(async () => {
   await endSession()
@@ -149,4 +154,60 @@ it('does not send a canceled mutation after waiting for rotation', async () => {
     }),
   ).rejects.toMatchObject({ name: 'AbortError' })
   expect(fetcher).not.toHaveBeenCalled()
+})
+
+function memoryStorage() {
+  const stored = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key),
+  })
+  return stored
+}
+
+it('keeps the latest credentials in localStorage so a reload stays signed in', async () => {
+  const stored = memoryStorage()
+  startSession(
+    { accessToken: 'initial', refreshToken: 'refresh-1', expiresAt: 0 },
+    async () => next(),
+  )
+  expect(restoreSession()).toEqual({
+    accessToken: 'initial',
+    refreshToken: 'refresh-1',
+    expiresAt: 0,
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response()),
+  )
+  await client.request('calendars', { accessToken: 'initial' })
+  expect(restoreSession()).toMatchObject({
+    accessToken: 'rotated',
+    refreshToken: 'refresh-2',
+  })
+  await endSession()
+  expect(stored.size).toBe(0)
+  expect(restoreSession()).toBeNull()
+})
+
+it('forgets stored credentials that can no longer be used or renewed', async () => {
+  const stored = memoryStorage()
+  stored.set(
+    'calfinity.session',
+    JSON.stringify({ accessToken: 'old', expiresAt: Date.now() - 1000 }),
+  )
+  expect(restoreSession()).toBeNull()
+  expect(stored.size).toBe(0)
+  stored.set('calfinity.session', '{not json')
+  expect(restoreSession()).toBeNull()
+
+  startSession(
+    { accessToken: 'initial', refreshToken: 'revoked', expiresAt: 0 },
+    async () => {
+      throw new ApiError(401, 'Unauthorized', null)
+    },
+  )
+  await expect(sessionAccessToken('initial')).rejects.toThrow()
+  expect(stored.size).toBe(0)
 })

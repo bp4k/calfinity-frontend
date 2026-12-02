@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Dialog, DialogSurface, mergeClasses } from '@fluentui/react-components'
 
 /**
- * Centered dialog with a dimmed backdrop. `onDismiss` (Escape / backdrop click)
- * is optional so forms with unsaved drafts can require an explicit choice.
+ * A Fluent Dialog that is open while mounted. `onDismiss` (Escape / backdrop
+ * click) is optional: without it the dialog is an alert dialog, so forms with
+ * unsaved drafts require an explicit choice. Compose the content with
+ * Fluent's DialogBody, DialogTitle, DialogContent and DialogActions.
  */
 export default function Modal({
   label,
   onDismiss,
   size = 'small',
+  className,
   children,
 }: {
   label: string
   onDismiss?: () => void
   size?: 'small' | 'large'
+  className?: string
   children: ReactNode
 }) {
-  const dialog = useRef<HTMLDivElement>(null)
+  // Return focus to whatever opened the dialog (e.g. a menu's trigger button).
   const [returnFocus] = useState(() =>
     typeof document === 'undefined'
       ? null
@@ -26,40 +31,46 @@ export default function Modal({
   useEffect(() => {
     dismiss.current = onDismiss
   })
-
-  useEffect(() => {
-    const node = dialog.current
-    if (node && !node.contains(document.activeElement)) node.focus()
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape' && dismiss.current) {
-        event.stopPropagation()
-        dismiss.current()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
+  useEffect(
+    () => () => {
       if (returnFocus?.isConnected) returnFocus.focus()
-    }
-  }, [returnFocus])
+    },
+    [returnFocus],
+  )
+
+  // When a dialog opens right after another closed, Fluent's focus manager
+  // can still consider the old dialog active, leave the new one aria-hidden,
+  // and park focus on the surface. Moving focus to the first control inside
+  // activates the new dialog so it is exposed to assistive technology.
+  const surface = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const node = surface.current
+      if (!node || document.activeElement !== node) return
+      node
+        .querySelector<HTMLElement>(
+          'input:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        ?.focus()
+    })
+    return () => window.clearTimeout(timer)
+  }, [])
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) dismiss.current?.()
+    <Dialog
+      open
+      modalType={onDismiss ? 'modal' : 'alert'}
+      onOpenChange={(_, data) => {
+        if (!data.open) dismiss.current?.()
       }}
     >
-      <div
-        ref={dialog}
-        className={`modal modal-${size}`}
-        role="dialog"
-        aria-modal="true"
+      <DialogSurface
+        ref={surface}
         aria-label={label}
-        tabIndex={-1}
+        className={mergeClasses('modal', `modal-${size}`, className)}
       >
         {children}
-      </div>
-    </div>
+      </DialogSurface>
+    </Dialog>
   )
 }
