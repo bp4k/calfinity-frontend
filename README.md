@@ -413,7 +413,7 @@ password must be revoked and replaced. Browser bearer tokens never appear in
 setup URLs or serve as CalDAV passwords. Loading, empty/error, expired-session,
 duplicate-click, and cancellation states use the existing shared API client.
 
-The backend CalDAV PR and V7 migration must deploy first. Calls use
+The backend CalDAV PR #28 and V8 migration must deploy first (after conversion PR #27's V7 migration). Calls use
 `/api/v1/caldav-credentials`; the CalDAV server is `/caldav/` on the configured
 backend origin. The backend or reverse proxy must serve `/caldav/**` and
 `/.well-known/caldav` and preserve Authorization and WebDAV methods. Vite proxies
