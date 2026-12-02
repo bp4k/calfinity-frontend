@@ -1,4 +1,5 @@
 import type {
+  CalendarSystem,
   CreateEventRequestDto,
   RecurrenceFrequency,
   RecurrenceRuleDto,
@@ -6,6 +7,7 @@ import type {
 } from './api/events'
 
 export interface EventDraft {
+  sourceSystem?: CalendarSystem
   title: string
   description: string
   location: string
@@ -34,9 +36,22 @@ export const weekdays = [
 
 export type EventFieldErrors = Record<string, string>
 
-function dateParts(value: string): SourceDateDto | null {
+function dateParts(
+  value: string,
+  system: CalendarSystem,
+): SourceDateDto | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
   const [year, month, day] = value.split('-').map(Number)
+  if (system !== 'GREGORIAN') {
+    return year >= 1 &&
+      year <= 9999 &&
+      month >= 1 &&
+      month <= 12 &&
+      day >= 1 &&
+      day <= (system === 'HIJRI' ? 30 : 32)
+      ? { year, month, day }
+      : null
+  }
   const date = new Date(0)
   date.setUTCFullYear(year, month - 1, day)
   if (
@@ -61,13 +76,14 @@ export function eventRequest(
   errors: EventFieldErrors
 } {
   const errors: EventFieldErrors = {}
+  const system = draft.sourceSystem ?? 'GREGORIAN'
   const title = draft.title.trim()
   if (!title || title.length > 255)
     errors.title = 'Enter a title of 1–255 characters.'
   if (draft.location.trim().length > 255)
     errors.location = 'Location must be at most 255 characters.'
-  const start = dateParts(draft.startDate)
-  const end = dateParts(draft.endDate)
+  const start = dateParts(draft.startDate, system)
+  const end = dateParts(draft.endDate, system)
   if (!start || (!draft.allDay && !validTime(draft.startTime)))
     errors.sourceStart = draft.allDay
       ? 'Enter a valid start date.'
@@ -105,7 +121,9 @@ export function eventRequest(
   if (draft.repeat) {
     const interval = Number(draft.repeatInterval)
     const count = draft.repeatCount ? Number(draft.repeatCount) : undefined
-    const until = draft.repeatUntil ? dateParts(draft.repeatUntil) : undefined
+    const until = draft.repeatUntil
+      ? dateParts(draft.repeatUntil, system)
+      : undefined
     if (!Number.isSafeInteger(interval) || interval < 1)
       errors.recurrence = 'Repeat interval must be a positive whole number.'
     else if (count !== undefined && (!Number.isSafeInteger(count) || count < 1))
@@ -118,7 +136,11 @@ export function eventRequest(
         'Repeat until must be a valid date on or after the start date.'
     else if (count === undefined && !until)
       errors.recurrence = 'Enter an occurrence count or a repeat-until date.'
-    else if (draft.repeat === 'SELECTED_DAYS' && start) {
+    else if (
+      draft.repeat === 'SELECTED_DAYS' &&
+      start &&
+      system === 'GREGORIAN'
+    ) {
       const day = new Date(`${draft.startDate}T12:00:00Z`).getUTCDay()
       if (!draft.repeatDays?.includes(weekdays[(day + 6) % 7]))
         errors.recurrence =
@@ -143,7 +165,7 @@ export function eventRequest(
       location: draft.location.trim() || undefined,
       allDay: draft.allDay,
       timeZone: draft.allDay ? undefined : draft.timeZone.trim(),
-      sourceSystem: 'GREGORIAN',
+      sourceSystem: system,
       ...(recurrence && { recurrence }),
       sourceStart: {
         ...(start ?? { year: 0, month: 0, day: 0 }),

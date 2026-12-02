@@ -336,15 +336,19 @@ it('retries failed loading and preserves date-only optional ends', async () => {
 })
 
 it.each(['HIJRI', 'MALAYALAM'])(
-  'blocks editing unsupported %s definitions without converting them',
+  'loads %s source dates without converting them',
   async (sourceSystem) => {
     fetcher.mockResolvedValueOnce(json({ ...storedEvent, sourceSystem }))
     mount('OWNER', storedEvent.id)
-    expect(await screen.findByText(/Only Gregorian events/)).toBeTruthy()
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText('Calendar system') as HTMLSelectElement).value,
+      ).toBe(sourceSystem),
+    )
     expect(
       (screen.getByRole('button', { name: 'Save event' }) as HTMLButtonElement)
         .disabled,
-    ).toBe(true)
+    ).toBe(false)
     expect(fetcher).toHaveBeenCalledOnce()
   },
 )

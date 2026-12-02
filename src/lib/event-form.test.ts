@@ -126,3 +126,76 @@ it('does not carry selected weekdays into other frequencies, or rules into a one
       .recurrence,
   ).toBeUndefined()
 })
+
+it('keeps Hijri source dates that are not Gregorian dates and defers month-length checks to the backend', () => {
+  const result = eventRequest(
+    {
+      ...draft,
+      sourceSystem: 'HIJRI',
+      startDate: '1445-02-30',
+      endDate: '1445-03-01',
+      allDay: true,
+    },
+    'calendar',
+  )
+  expect(result.errors).toEqual({})
+  expect(result.request).toMatchObject({
+    sourceSystem: 'HIJRI',
+    sourceStart: { year: 1445, month: 2, day: 30 },
+  })
+})
+it('allows Malayalam day 32 and source-calendar recurrence end dates', () => {
+  const result = eventRequest(
+    {
+      ...draft,
+      sourceSystem: 'MALAYALAM',
+      startDate: '1202-01-32',
+      endDate: '',
+      allDay: true,
+      repeat: 'MONTHLY',
+      repeatInterval: '1',
+      repeatCount: '3',
+      repeatUntil: '1203-01-32',
+    },
+    'calendar',
+  )
+  expect(result.errors).toEqual({})
+  expect(result.request.recurrence?.endDate).toEqual({
+    year: 1203,
+    month: 1,
+    day: 32,
+  })
+})
+it.each(['HIJRI', 'MALAYALAM'] as const)(
+  'does not treat %s source dates as Gregorian weekdays',
+  (sourceSystem) => {
+    const result = eventRequest(
+      {
+        ...draft,
+        sourceSystem,
+        startDate: sourceSystem === 'HIJRI' ? '1445-09-01' : '1202-01-01',
+        endDate: '',
+        allDay: true,
+        repeat: 'SELECTED_DAYS',
+        repeatInterval: '1',
+        repeatCount: '3',
+        repeatDays: ['MONDAY'],
+      },
+      'calendar',
+    )
+    expect(result.errors).toEqual({})
+    expect(result.request.sourceSystem).toBe(sourceSystem)
+  },
+)
+it.each([
+  ['HIJRI', '1445-09-31'],
+  ['MALAYALAM', '1202-01-33'],
+] as const)(
+  'rejects out-of-shape %s source dates',
+  (sourceSystem, startDate) => {
+    expect(
+      eventRequest({ ...draft, sourceSystem, startDate }, 'calendar').errors
+        .sourceStart,
+    ).toBeTruthy()
+  },
+)
