@@ -340,9 +340,7 @@ it.each(['HIJRI', 'MALAYALAM'])(
   async (sourceSystem) => {
     fetcher.mockResolvedValueOnce(json({ ...storedEvent, sourceSystem }))
     mount('OWNER', storedEvent.id)
-    expect(
-      await screen.findByText(/Only one-time Gregorian events/),
-    ).toBeTruthy()
+    expect(await screen.findByText(/Only Gregorian events/)).toBeTruthy()
     expect(
       (screen.getByRole('button', { name: 'Save event' }) as HTMLButtonElement)
         .disabled,
@@ -355,3 +353,217 @@ it('does not fetch an event for a viewer', () => {
   mount('VIEWER', storedEvent.id)
   expect(fetcher).not.toHaveBeenCalled()
 })
+
+it.each(['DAILY', 'WEEKLY', 'SELECTED_DAYS', 'MONTHLY'])(
+  'previews and saves the same %s rule without saving during preview',
+  async (frequency) => {
+    const occurrences = [
+      {
+        gregorianStart: '2026-11-30T14:00:00Z',
+        gregorianEnd: '2026-11-30T15:00:00Z',
+        allDay: false,
+      },
+    ]
+    fetcher
+      .mockResolvedValueOnce(json(occurrences))
+      .mockResolvedValueOnce(json(storedEvent, 201))
+    const view = mount()
+    await fill()
+    fireEvent.change(screen.getByLabelText('Repeat'), {
+      target: { value: frequency },
+    })
+    if (frequency === 'SELECTED_DAYS')
+      await userEvent.click(screen.getByLabelText('Monday'))
+    fireEvent.change(screen.getByLabelText('Occurrence count'), {
+      target: { value: '3' },
+    })
+    fireEvent.change(screen.getByLabelText('Repeat until (inclusive)'), {
+      target: { value: '2026-12-14' },
+    })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Preview recurrence' }),
+    )
+    expect(await screen.findByLabelText('Recurrence preview')).toBeTruthy()
+    const [url, options] = fetcher.mock.calls[0]
+    expect(url).toBe('/api/v1/events/recurrence/preview')
+    expect(options.method).toBe('POST')
+    expect(options.headers.get('Authorization')).toBe('Bearer token')
+    const previewBody = JSON.parse(options.body)
+    expect(previewBody.recurrence).toEqual({
+      frequency,
+      interval: 1,
+      occurrenceCount: 3,
+      endDate: { year: 2026, month: 12, day: 14 },
+      ...(frequency === 'SELECTED_DAYS' && { daysOfWeek: ['MONDAY'] }),
+    })
+    expect(view.onCreated).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
+    await waitFor(() => expect(view.onCreated).toHaveBeenCalledOnce())
+    expect(JSON.parse(fetcher.mock.calls[1][1].body).recurrence).toEqual(
+      previewBody.recurrence,
+    )
+  },
+)
+
+// BB-10 / BB-19: inclusive end dates, including the starting date, go unchanged to the backend.
+it('supports an end-date-only rule and previews an optional all-day end as one day', async () => {
+  fetcher.mockResolvedValueOnce(
+    json([
+      {
+        gregorianStart: '2027-04-05T00:00:00Z',
+        gregorianEnd: '2027-04-06T00:00:00Z',
+        allDay: true,
+      },
+    ]),
+  )
+  mount()
+  await fill()
+  await userEvent.click(screen.getByLabelText('All-day event'))
+  fireEvent.change(screen.getByLabelText('Start date'), {
+    target: { value: '2027-04-05' },
+  })
+  fireEvent.change(screen.getByLabelText('End date (exclusive)'), {
+    target: { value: '' },
+  })
+  fireEvent.change(screen.getByLabelText('Repeat'), {
+    target: { value: 'DAILY' },
+  })
+  fireEvent.change(screen.getByLabelText('Occurrence count'), {
+    target: { value: '' },
+  })
+  fireEvent.change(screen.getByLabelText('Repeat until (inclusive)'), {
+    target: { value: '2027-04-05' },
+  })
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Preview recurrence' }),
+  )
+  expect(
+    await screen.findByText('2027-04-05 to 2027-04-06 (exclusive)'),
+  ).toBeTruthy()
+  const body = JSON.parse(fetcher.mock.calls[0][1].body)
+  expect(body.timeZone).toBe('UTC')
+  expect(body.sourceEnd).toEqual(body.sourceStart)
+  expect(body.recurrence).toEqual({
+    frequency: 'DAILY',
+    interval: 1,
+    endDate: { year: 2027, month: 4, day: 5 },
+  })
+})
+
+it.each([false, true])(
+  'edits a saved series with its version, removing recurrence: %s',
+  async (remove) => {
+    const recurrence = {
+      frequency: 'SELECTED_DAYS',
+      interval: 2,
+      daysOfWeek: ['MONDAY', 'FRIDAY'],
+      occurrenceCount: 8,
+      endDate: { year: 2027, month: 4, day: 19 },
+    }
+    fetcher
+      .mockResolvedValueOnce(json({ ...storedEvent, recurrence }))
+      .mockResolvedValueOnce(json(storedEvent))
+    const view = mount('EDITOR', storedEvent.id)
+    expect(
+      await screen.findByText('Changes apply to the entire recurring series.'),
+    ).toBeTruthy()
+    expect((screen.getByLabelText('Repeat') as HTMLSelectElement).value).toBe(
+      'SELECTED_DAYS',
+    )
+    expect((screen.getByLabelText('Friday') as HTMLInputElement).checked).toBe(
+      true,
+    )
+    if (remove)
+      fireEvent.change(screen.getByLabelText('Repeat'), {
+        target: { value: '' },
+      })
+    await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
+    await waitFor(() => expect(view.onCreated).toHaveBeenCalledOnce())
+    const body = JSON.parse(fetcher.mock.calls[1][1].body)
+    expect(body.recurrence).toEqual(remove ? undefined : recurrence)
+    expect(body.version).toBe(7)
+    expect(body.sourceStart).toEqual(storedEvent.sourceStart)
+  },
+)
+
+it('rejects invalid recurrence before preview or save (BB-11)', async () => {
+  mount()
+  await fill()
+  fireEvent.change(screen.getByLabelText('Repeat'), {
+    target: { value: 'WEEKLY' },
+  })
+  fireEvent.change(screen.getByLabelText('Repeat until (inclusive)'), {
+    target: { value: '2026-11-29' },
+  })
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Preview recurrence' }),
+  )
+  expect(
+    await screen.findByText(/Repeat until must be a valid date/),
+  ).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('cancels preview on draft change and unmount, ignoring late responses', async () => {
+  let resolve!: (value: Response) => void
+  fetcher.mockImplementation(
+    () =>
+      new Promise<Response>((done) => {
+        resolve = done
+      }),
+  )
+  const view = mount()
+  await fill()
+  fireEvent.change(screen.getByLabelText('Repeat'), {
+    target: { value: 'WEEKLY' },
+  })
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Preview recurrence' }),
+  )
+  const signal = fetcher.mock.calls[0][1].signal as AbortSignal
+  fireEvent.change(screen.getByLabelText('Repeat interval'), {
+    target: { value: '2' },
+  })
+  expect(signal.aborted).toBe(true)
+  await act(async () =>
+    resolve(
+      json([
+        {
+          gregorianStart: '2027-04-05T00:00:00Z',
+          gregorianEnd: '2027-04-06T00:00:00Z',
+          allDay: true,
+        },
+      ]),
+    ),
+  )
+  expect(screen.queryByLabelText('Recurrence preview')).toBeNull()
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Preview recurrence' }),
+  )
+  const second = fetcher.mock.calls[1][1].signal as AbortSignal
+  view.unmount()
+  expect(second.aborted).toBe(true)
+})
+
+it.each([400, 401, 503])(
+  'shows preview failures without saving or dropping the draft (HTTP %s)',
+  async (status) => {
+    fetcher.mockResolvedValue(json({ message: 'Preview rejected' }, status))
+    const view = mount()
+    await fill()
+    fireEvent.change(screen.getByLabelText('Repeat'), {
+      target: { value: 'WEEKLY' },
+    })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Preview recurrence' }),
+    )
+    expect(await screen.findByText('Preview rejected')).toBeTruthy()
+    expect(
+      (screen.getByLabelText('Event title') as HTMLInputElement).value,
+    ).toBe('  Design review  ')
+    expect(view.onCreated).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(view.onSessionExpired).toHaveBeenCalledTimes(status === 401 ? 1 : 0)
+  },
+)

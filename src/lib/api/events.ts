@@ -44,6 +44,21 @@ export interface EventResponseDto extends CreateEventRequestDto {
 
 export type EventModel = EventResponseDto
 
+export interface RecurrencePreviewRequestDto {
+  allDay: boolean
+  timeZone: string
+  sourceSystem: CalendarSystem
+  sourceStart: SourceDateDto
+  sourceEnd: SourceDateDto
+  recurrence?: RecurrenceRuleDto
+}
+
+export interface RecurrencePreviewOccurrence {
+  gregorianStart: string
+  gregorianEnd: string
+  allDay: boolean
+}
+
 export interface ApiErrorResponseDto {
   code: string
   message: string
@@ -87,6 +102,16 @@ export function createEventApi(
   }
 
   return {
+    previewRecurrence(
+      preview: RecurrencePreviewRequestDto,
+      options: EventRequestOptions = {},
+    ): Promise<RecurrencePreviewOccurrence[]> {
+      return requestData('events/recurrence/preview', {
+        ...options,
+        method: 'POST',
+        json: preview,
+      })
+    },
     getEvent(
       eventId: string,
       options: EventRequestOptions = {},

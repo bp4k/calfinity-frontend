@@ -233,8 +233,7 @@ Owners and editors can also select an event and choose **Delete event**, then
 same occurrence range; failures do not show success. **Keep event** cancels the
 confirmation. Viewers have no delete controls. The workspace tests cover test-plan
 BB-06 (delete then reload), confirmation, failed requests, and permissions using
-mocked HTTP responses. Recurrence and non-Gregorian event editing/creation remain
-separate work.
+mocked HTTP responses. Non-Gregorian event editing/creation remains separate work.
 
 For local integration, start the backend with PostgreSQL and Keycloak configured,
 set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.
@@ -246,6 +245,32 @@ The initial scaffold contains a calendar placeholder. Authentication, the calend
 event management, sharing, recurrence, calendar conversion, and synchronization will
 be implemented in subsequent PRs.
 
+## Recurring event editor
+
+The event editor supports daily, weekly, selected-weekday, and monthly Gregorian
+series. Set a positive interval and a count, an inclusive end date, or both (the
+earlier limit wins). Selected weekdays must include the start date's weekday.
+Counts include the first event; monthly rules skip dates absent from later months.
+Backend validation enforces the configured series limit (500 by default).
+
+**Preview recurrence** calls the authenticated backend preview endpoint without
+saving. Timed previews show the event's time zone; all-day previews show date-only
+values and exclusive ends. The first 20 results are shown with the total count.
+Changing any draft field cancels and clears preview. Preview and save failures
+preserve the draft. Preview does not guarantee that a subsequent save succeeds.
+
+Editing any instance loads the parent event and updates the entire series with
+its current version. Choose **Does not repeat** to make the series one-time.
+Individual-instance edits are not supported. Existing conflict/permission recovery
+and unsaved-change confirmation apply to recurring events too.
+
+The preview endpoint requires an end and time zone: for a missing end the client
+sends the start (backend previews one all-day day or a timed point), and all-day
+previews use UTC. Saves keep their original optional-end contract. Tests cover
+BB-10/BB-19 inclusive rules, BB-11 invalid limits, all four frequencies, preview/save
+payload parity, whole-series editing/removal, cancellation, and failure recovery.
+Component tests mock HTTP; live browser/backend verification remains necessary.
+
 ## Calendar display
 
 The authenticated workspace displays the selected calendar with React Big Calendar
@@ -255,7 +280,7 @@ Timed events use the browser time zone; all-day dates retain their calendar date
 Selecting an event opens its details. Requests are cancelled when selection changes.
 
 The backend currently projects stored one-time Gregorian and Hijri events.
-Persisted recurrence and Malayalam conversion remain separate unfinished features.
+Stored Gregorian recurring events are expanded by the backend. Malayalam conversion remains unfinished.
 
 ## Calendar sharing
 
