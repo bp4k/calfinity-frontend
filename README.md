@@ -93,8 +93,10 @@ when returned by the backend. Authentication, network, and cancellation failures
 propagate without retrying mutations. DTO types describe the task-sheet contract;
 they do not validate responses at runtime.
 
-For production, either configure hosting to forward `/api/*` to the backend, or
-set `VITE_API_BASE_URL=https://your-backend.example.com/api/v1` **at build time**.
+Production builds default to the Calfinity Cloud Run backend configured in
+`.env.production`. For another deployment, override `VITE_API_BASE_URL` at
+build time. Use a relative `/api/v1` only when your hosting forwards API and
+OAuth requests to the backend.
 An absolute backend URL requires backend CORS to allow the frontend origin.
 `npm start` serves static files only; the Vite development proxy does not run on
 Cloud Run or with `npm run preview`. Production proxying must also preserve backend
