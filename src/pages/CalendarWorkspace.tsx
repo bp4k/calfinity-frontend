@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
 import EventEditor from '../components/EventEditor'
 import InvitationInbox from '../components/InvitationInbox'
+import CalDavSettings from '../components/CalDavSettings'
 import type { FormEvent } from 'react'
 import { api, ApiError, createEventApi } from '../lib/api'
 import { createCalendarApi } from '../lib/api/calendars'
@@ -300,6 +301,11 @@ export default function CalendarWorkspace({
           </button>
         </div>
       </header>
+      <CalDavSettings
+        accessToken={accessToken}
+        disabled={expired}
+        onSessionExpired={handleSessionExpired}
+      />
       <InvitationInbox
         accessToken={accessToken}
         disabled={loading || busy || expired || !!editor || eventEditorOpen}

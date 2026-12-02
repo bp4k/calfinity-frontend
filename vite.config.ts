@@ -8,10 +8,11 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       proxy: {
-        '^/(api(?:/|$)|oauth2/|login/oauth2/)': {
-          target: env.API_PROXY_TARGET || 'http://localhost:8080',
-          changeOrigin: true,
-        },
+        '^/(api(?:/|$)|oauth2/|login/oauth2/|caldav(?:/|$)|\\.well-known/caldav$)':
+          {
+            target: env.API_PROXY_TARGET || 'http://localhost:8080',
+            changeOrigin: true,
+          },
       },
     },
   }
