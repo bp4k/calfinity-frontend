@@ -4,6 +4,7 @@ import type { CalendarRole } from './calendars'
 export type MemberRole = Exclude<CalendarRole, 'OWNER'>
 export interface Membership {
   userId: string
+  email?: string | null
   role: CalendarRole
   status: 'ACTIVE' | 'PENDING'
   joinedAt: string

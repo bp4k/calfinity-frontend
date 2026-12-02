@@ -3,6 +3,8 @@ import CalendarWorkspace from './pages/CalendarWorkspace'
 import Icon from './components/Icons'
 import { beginLogin, getProfile } from './lib/auth'
 import type { LoginResult, Profile } from './lib/auth'
+import { api } from './lib/api'
+import { startSession, endSession } from './lib/session'
 
 const WIDE_LAYOUT = '(min-width: 900px)'
 
@@ -65,15 +67,49 @@ function Logo() {
 }
 
 function App({ initialAuth }: { initialAuth: LoginResult }) {
+  const [auth, setAuth] = useState(initialAuth)
   const [message, setMessage] = useState(initialAuth.message)
+  const [confirmLogout, setConfirmLogout] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(prefersOpenSidebar)
 
   useEffect(() => {
-    if (!initialAuth.accessToken) return
+    if (!auth.accessToken) return
+    return startSession(
+      { ...auth, accessToken: auth.accessToken },
+      async (refreshToken) => {
+        const result = await api.request<{
+          access_token: string
+          token_type: string
+          expires_in: number
+          refresh_token?: string
+        }>('session/refresh', {
+          method: 'POST',
+          signal: AbortSignal.timeout(20_000),
+          json: { refresh_token: refreshToken },
+        })
+        if (
+          !result?.access_token ||
+          result.token_type !== 'Bearer' ||
+          !Number.isFinite(result.expires_in) ||
+          result.expires_in <= 0
+        )
+          throw new Error('Invalid session refresh response')
+        return {
+          accessToken: result.access_token,
+          refreshToken: result.refresh_token || refreshToken,
+          expiresAt: Date.now() + result.expires_in * 1000,
+        }
+      },
+    )
+  }, [auth])
+
+  useEffect(() => {
+    if (!auth.accessToken) return
     const controller = new AbortController()
-    getProfile(initialAuth.accessToken, controller.signal)
+    getProfile(auth.accessToken, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setProfile(value)
       })
@@ -81,7 +117,33 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
         if (!controller.signal.aborted) setProfileError(true)
       })
     return () => controller.abort()
-  }, [initialAuth.accessToken])
+  }, [auth.accessToken])
+
+  async function logout() {
+    if (signingOut) return
+    setSigningOut(true)
+    const token = endSession()
+    setAuth({ accessToken: null, message: '' })
+    setProfile(null)
+    setProfileError(false)
+    setConfirmLogout(false)
+    setMessage('Signed out.')
+    try {
+      const refreshToken = await token
+      if (refreshToken)
+        await api.request('session/logout', {
+          method: 'POST',
+          signal: AbortSignal.timeout(20_000),
+          json: { refresh_token: refreshToken },
+        })
+    } catch {
+      setMessage(
+        'Signed out locally. Server revocation could not be confirmed; your identity-provider session may still be active.',
+      )
+    } finally {
+      setSigningOut(false)
+    }
+  }
 
   function login() {
     try {
@@ -93,7 +155,7 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
     }
   }
 
-  const showWorkspace = !!initialAuth.accessToken && !!profile && !profileError
+  const showWorkspace = !!auth.accessToken && !!profile && !profileError
   const initial = (profile?.first_name || profile?.email || '?')
     .charAt(0)
     .toUpperCase()
@@ -119,7 +181,7 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
           <p className="brand-tagline">Your calendars, connected.</p>
         </div>
         <section aria-label="Account" className="account">
-          {initialAuth.accessToken &&
+          {auth.accessToken &&
             !profileError &&
             (profile ? (
               <div className="account-chip">
@@ -143,8 +205,24 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
                 Loading your profile…
               </p>
             ))}
+          {auth.accessToken && (
+            <button onClick={() => setConfirmLogout(true)}>Sign out</button>
+          )}
         </section>
       </header>
+
+      {confirmLogout && (
+        <section className="banner" aria-label="Confirm sign out">
+          <p>
+            Sign out? Unsaved changes will be discarded. Requests already sent
+            may still complete.
+          </p>
+          <button onClick={() => void logout()}>Confirm sign out</button>
+          <button onClick={() => setConfirmLogout(false)}>
+            Stay signed in
+          </button>
+        </section>
+      )}
 
       {message && (
         <p role="alert" className="banner error">
@@ -160,13 +238,13 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
 
       {showWorkspace ? (
         <CalendarWorkspace
-          key={initialAuth.accessToken}
-          accessToken={initialAuth.accessToken!}
+          key={auth.accessToken}
+          accessToken={auth.accessToken!}
           onLogin={login}
           sidebarOpen={sidebarOpen}
           onSidebarClose={() => setSidebarOpen(false)}
         />
-      ) : !initialAuth.accessToken ? (
+      ) : !auth.accessToken ? (
         <section className="welcome" aria-label="Welcome">
           <div className="welcome-copy">
             <h2>
@@ -174,7 +252,11 @@ function App({ initialAuth }: { initialAuth: LoginResult }) {
               <br />A lot more connected.
             </h2>
             <p>Sign in to manage your personal and shared calendars.</p>
-            <button className="primary large" onClick={login}>
+            <button
+              className="primary large"
+              disabled={signingOut}
+              onClick={login}
+            >
               Sign in to Calfinity
             </button>
           </div>

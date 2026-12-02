@@ -71,8 +71,10 @@ Types describe the expected payload; they do not validate server data at runtime
 Non-2xx responses throw `ApiError` with `status` and the parsed JSON or text `body`.
 Network failures and aborts propagate to the caller. Successful non-JSON responses
 are rejected, which also catches a static host returning the SPA HTML for an API URL.
-Pass an access token per request; the client does not store tokens, perform login,
-refresh tokens, or retry requests. The Keycloak example variables are unused: authentication is owned by the backend.
+Pass an access token per request. During a signed-in session the shared client
+resolves it through the in-memory session, refreshing shortly before expiry. A
+rejected GET may be retried once after refresh; mutations are never replayed.
+The Keycloak example variables are unused: authentication is owned by the backend.
 
 ### Event API client
 
@@ -174,18 +176,32 @@ the SPA fallback. When using a same-origin backend proxy, forward all three back
 route prefixes; with an absolute API URL, the OAuth flow remains on the backend origin.
 These are deployment requirements, not infrastructure configured by this PR.
 
-The current backend returns `access_token`, `token_type`, and `expires_in` in the
-callback query. Before rendering, the app removes that URL from history and accepts
-a callback only after login was initiated in the same tab. A no-referrer policy
-reduces URL disclosure. Credentials still reach the hosting server in the initial
-callback URL; configure request logs accordingly. A future backend code-exchange
-flow would avoid putting bearer tokens in callback URLs.
+The paired backend returns `access_token`, `token_type`, `expires_in`, and an
+optional `refresh_token` in the callback fragment (`#`), keeping credentials out of
+HTTP request URLs. The app removes the entire callback URL from history before
+rendering and only accepts callbacks initiated in the same tab. Legacy access-token
+query callbacks remain readable during rollout.
 
-The access token stays in memory for the current page only; reloading requires
-sign-in again. Only the pending-login marker is stored in sessionStorage. Profile
-loading uses `/api/v1/me` and shows loading and failure states. Session persistence, proactive token expiry/refresh, profile retry controls, and
-sign-out are deferred to later PRs. The authenticated calendar workspace handles
-API 401 responses by requiring sign-in again.
+Access and refresh tokens stay in memory for the current page; reloading requires
+sign-in again. Only the pending-login marker is stored in sessionStorage. Before
+an authenticated API call, credentials nearing expiry are rotated through
+`POST /api/v1/session/refresh`; concurrent requests share one refresh. Routine
+rotation preserves open editors. Invalid refresh credentials require sign-in;
+provider outages keep the draft and show the request error. GET requests may be
+retried once after a 401, while mutations are never automatically replayed.
+
+**Sign out** asks for confirmation before discarding unsaved changes, clears the
+local session immediately, then calls `POST /api/v1/session/logout` with the latest
+refresh token. Failed server revocation is reported without restoring credentials.
+This signs out of Calfinity; existing access JWTs expire normally and the identity
+provider's browser SSO session may remain active. No new API keys are needed.
+
+Members can **Leave calendar** after confirmation; owners cannot leave their own
+calendar. Invitation recipients can accept or confirm **Decline invitation**. Both
+self-removal actions use `DELETE /api/v1/calendars/{id}/members/me`; failed responses
+keep the current UI state and request a refresh when the outcome is uncertain.
+The sharing list displays member emails returned by the backend, with ?Email
+unavailable? for missing directory data. IDs remain internal API identifiers.
 
 ## Calendar workspace
 

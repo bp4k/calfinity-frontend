@@ -6,12 +6,23 @@ import SharingPanel from './SharingPanel'
 import type { CalendarRole } from '../lib/api/calendars'
 const owner = {
   userId: 'owner-1',
+  email: 'owner@example.com',
   role: 'OWNER',
   status: 'ACTIVE',
   joinedAt: '2026-11-30T00:00:00Z',
 }
-const member = { ...owner, userId: 'member-1', role: 'VIEWER' }
-const pending = { ...member, userId: 'invitee-1', status: 'PENDING' }
+const member = {
+  ...owner,
+  userId: 'member-1',
+  email: 'member@example.com',
+  role: 'VIEWER',
+}
+const pending = {
+  ...member,
+  userId: 'invitee-1',
+  email: 'invitee@example.com',
+  status: 'PENDING',
+}
 const fetcher = vi.fn()
 function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -46,18 +57,25 @@ it('loads backend roles/statuses and never offers owner mutation controls', asyn
   fetcher.mockResolvedValue(json([owner, member, pending]))
   mount()
   expect(screen.getByText('Loading members…')).toBeTruthy()
-  await screen.findByText('owner-1')
+  await screen.findByText('owner@example.com')
   expect(screen.getByText('viewer · Pending invitation')).toBeTruthy()
-  expect(screen.queryByLabelText('Role for owner-1')).toBeNull()
+  expect(screen.queryByLabelText('Role for owner@example.com')).toBeNull()
   expect(
-    screen.queryByRole('button', { name: /Remove member owner-1/ }),
+    screen.queryByRole('button', { name: /Remove member owner@example.com/ }),
   ).toBeNull()
   expect(screen.queryByRole('option', { name: 'Owner' })).toBeNull()
+})
+
+it('uses a clear fallback when directory email is unavailable and keeps internal IDs out of the list', async () => {
+  fetcher.mockResolvedValue(json([{ ...owner, email: null }]))
+  mount()
+  expect(await screen.findByText('Email unavailable')).toBeTruthy()
+  expect(screen.queryByText('owner-1')).toBeNull()
 })
 it('allows editors to view members without mutation controls and skips viewer requests', async () => {
   fetcher.mockResolvedValue(json([owner, member]))
   const view = mount('EDITOR')
-  await screen.findByText('owner-1')
+  await screen.findByText('owner@example.com')
   expect(screen.queryByRole('form', { name: 'Invite member' })).toBeNull()
   expect(screen.queryByRole('combobox')).toBeNull()
   expect(screen.queryByRole('button', { name: /Remove member/ })).toBeNull()
@@ -68,7 +86,7 @@ it('allows editors to view members without mutation controls and skips viewer re
 it('invites by email with an explicit role and keeps the result pending', async () => {
   fetcher
     .mockResolvedValueOnce(json([owner]))
-    .mockResolvedValueOnce(json(pending, 201))
+    .mockResolvedValueOnce(json({ ...pending, email: null }, 201))
   mount()
   await screen.findByText('No other members yet.')
   await userEvent.type(
@@ -81,6 +99,7 @@ it('invites by email with an explicit role and keeps the result pending', async 
   )
   await userEvent.click(screen.getByRole('button', { name: 'Invite member' }))
   expect(await screen.findByRole('status')).toBeTruthy()
+  expect(screen.getByText('person@example.com')).toBeTruthy()
   expect(screen.getByText('viewer · Pending invitation')).toBeTruthy()
   expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
     email: 'person@example.com',
@@ -93,31 +112,36 @@ it('invites by email with an explicit role and keeps the result pending', async 
 it('updates pending roles from the response, confirms revocation, and preserves the owner', async () => {
   fetcher
     .mockResolvedValueOnce(json([owner, pending]))
-    .mockResolvedValueOnce(json({ ...pending, role: 'EDITOR' }))
+    .mockResolvedValueOnce(json({ ...pending, email: null, role: 'EDITOR' }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   mount()
-  await screen.findByText('invitee-1', { selector: 'strong' })
+  await screen.findByText('invitee@example.com', { selector: 'strong' })
   await userEvent.selectOptions(
-    screen.getByLabelText('Role for invitee-1'),
+    screen.getByLabelText('Role for invitee@example.com'),
     'EDITOR',
   )
   await screen.findByText('Member role updated.')
   expect(
-    (screen.getByLabelText('Role for invitee-1') as HTMLSelectElement).value,
+    (screen.getByLabelText('Role for invitee@example.com') as HTMLSelectElement)
+      .value,
   ).toBe('EDITOR')
   await userEvent.click(
-    screen.getByRole('button', { name: 'Revoke invitation invitee-1' }),
+    screen.getByRole('button', {
+      name: 'Revoke invitation invitee@example.com',
+    }),
   )
   expect(fetcher).toHaveBeenCalledTimes(2)
   await userEvent.click(screen.getByRole('button', { name: 'Keep member' }))
   expect(fetcher).toHaveBeenCalledTimes(2)
   await userEvent.click(
-    screen.getByRole('button', { name: 'Revoke invitation invitee-1' }),
+    screen.getByRole('button', {
+      name: 'Revoke invitation invitee@example.com',
+    }),
   )
   await userEvent.click(screen.getByRole('button', { name: 'Confirm removal' }))
   await screen.findByText('Member removed or invitation revoked.')
-  expect(screen.queryByText('invitee-1')).toBeNull()
-  expect(screen.getByText('owner-1')).toBeTruthy()
+  expect(screen.queryByText('invitee@example.com')).toBeNull()
+  expect(screen.getByText('owner@example.com')).toBeTruthy()
   expect(fetcher.mock.calls[2][0]).toBe(
     '/api/v1/calendars/calendar-1/members/invitee-1',
   )
@@ -128,7 +152,9 @@ it('removes an active member only after confirmation', async () => {
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   mount()
   await userEvent.click(
-    await screen.findByRole('button', { name: 'Remove member member-1' }),
+    await screen.findByRole('button', {
+      name: 'Remove member member@example.com',
+    }),
   )
   expect(fetcher).toHaveBeenCalledOnce()
   await userEvent.click(screen.getByRole('button', { name: 'Confirm removal' }))
@@ -144,7 +170,7 @@ it('retries list failures and does not allow invitations before a successful lis
   await userEvent.click(
     screen.getByRole('button', { name: 'Retry loading members' }),
   )
-  await screen.findByText('owner-1')
+  await screen.findByText('owner@example.com')
 })
 it.each([400, 404, 409])(
   'preserves invitation input and gives HTTP %s feedback',
@@ -153,7 +179,7 @@ it.each([400, 404, 409])(
       .mockResolvedValueOnce(json([owner]))
       .mockResolvedValueOnce(json({}, status))
     mount()
-    await screen.findByText('owner-1')
+    await screen.findByText('owner@example.com')
     await userEvent.type(
       screen.getByLabelText('Email address'),
       'person@example.com',
@@ -180,15 +206,18 @@ it.each([403, 404])(
       .mockResolvedValueOnce(json([owner, member]))
       .mockResolvedValueOnce(json({}, status))
     const view = mount()
-    await screen.findByText('member-1', { selector: 'strong' })
+    await screen.findByText('member@example.com', { selector: 'strong' })
     await userEvent.selectOptions(
-      screen.getByLabelText('Role for member-1'),
+      screen.getByLabelText('Role for member@example.com'),
       'EDITOR',
     )
     await screen.findByRole('alert')
     expect(
-      (screen.getByLabelText('Role for member-1') as HTMLSelectElement)
-        .disabled,
+      (
+        screen.getByLabelText(
+          'Role for member@example.com',
+        ) as HTMLSelectElement
+      ).disabled,
     ).toBe(true)
     expect(
       (
@@ -208,9 +237,9 @@ it('reports session expiry to the workspace and blocks all mutations', async () 
     .mockResolvedValueOnce(json([owner, member]))
     .mockResolvedValueOnce(json({}, 401))
   const view = mount()
-  await screen.findByText('member-1', { selector: 'strong' })
+  await screen.findByText('member@example.com', { selector: 'strong' })
   await userEvent.selectOptions(
-    screen.getByLabelText('Role for member-1'),
+    screen.getByLabelText('Role for member@example.com'),
     'EDITOR',
   )
   await screen.findByRole('alert')
@@ -229,7 +258,7 @@ it('prevents duplicate invitations and aborts a pending mutation on unmount', as
       }),
   )
   const view = mount()
-  await screen.findByText('owner-1')
+  await screen.findByText('owner@example.com')
   await userEvent.type(
     screen.getByLabelText('Email address'),
     'person@example.com',

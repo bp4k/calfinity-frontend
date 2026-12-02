@@ -27,6 +27,7 @@ export default function InvitationInbox({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [declining, setDeclining] = useState<Invitation | null>(null)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -48,7 +49,7 @@ export default function InvitationInbox({
           ? 'Your session has expired. Sign in again to view invitations.'
           : status === 403 || status === 404
             ? 'This invitation is no longer available. Refresh invitations.'
-            : 'Unable to load or accept invitations. Try again; a failed response may still have reached the server.',
+            : 'Unable to update invitations. Try again; a failed response may still have reached the server.',
       )
       if (status === 401) onSessionExpired()
     } finally {
@@ -61,6 +62,7 @@ export default function InvitationInbox({
   }
 
   function load() {
+    setDeclining(null)
     return request(async (signal) => {
       const result = await api.request<Invitation[]>('invitations', {
         accessToken,
@@ -72,6 +74,7 @@ export default function InvitationInbox({
   }
 
   function accept(invitation: Invitation) {
+    setDeclining(null)
     return request(async (signal) => {
       const membership = await api.request<Membership>(
         `invitations/${encodeURIComponent(invitation.calendarId)}/accept`,
@@ -88,6 +91,24 @@ export default function InvitationInbox({
       )
       setNotice(`Joined ${invitation.calendarName}.`)
       onAccepted()
+    })
+  }
+
+  function decline(invitation: Invitation) {
+    return request(async (signal) => {
+      await api.request(
+        `calendars/${encodeURIComponent(invitation.calendarId)}/members/me`,
+        { method: 'DELETE', accessToken, signal },
+      )
+      if (signal.aborted) return
+      setInvitations(
+        (previous) =>
+          previous?.filter(
+            (item) => item.calendarId !== invitation.calendarId,
+          ) ?? [],
+      )
+      setDeclining(null)
+      setNotice(`Declined invitation to ${invitation.calendarName}.`)
     })
   }
 
@@ -109,7 +130,7 @@ export default function InvitationInbox({
           <h3>Pending invitations</h3>
           {error && <p role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}
-          {busy && <p role="status">Loading or accepting invitations...</p>}
+          {busy && <p role="status">Updating invitations...</p>}
           <button
             type="button"
             disabled={disabled || busy}
@@ -133,9 +154,31 @@ export default function InvitationInbox({
                   >
                     Accept invitation
                   </button>
+                  <button
+                    type="button"
+                    disabled={disabled || busy}
+                    aria-label={`Decline invitation to ${invitation.calendarName}`}
+                    onClick={() => setDeclining(invitation)}
+                  >
+                    Decline invitation
+                  </button>
                 </li>
               ))}
             </ul>
+          )}
+          {declining && (
+            <section aria-label="Confirm invitation decline">
+              <p>Decline the invitation to {declining.calendarName}?</p>
+              <button
+                disabled={disabled || busy}
+                onClick={() => void decline(declining)}
+              >
+                Confirm decline
+              </button>
+              <button disabled={busy} onClick={() => setDeclining(null)}>
+                Keep invitation
+              </button>
+            </section>
           )}
         </div>
       )}

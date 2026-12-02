@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
 import EventEditor from '../components/EventEditor'
 import InvitationInbox from '../components/InvitationInbox'
+import LeaveCalendar from '../components/LeaveCalendar'
 import CalDavSettings from '../components/CalDavSettings'
 import Icon from '../components/Icons'
 import Modal from '../components/Modal'
@@ -518,6 +519,25 @@ export default function CalendarWorkspace({
                   </p>
                 </div>
                 <div className="calendar-header-actions">
+                  {selected.currentUserRole !== 'OWNER' && (
+                    <LeaveCalendar
+                      key={selected.id}
+                      accessToken={accessToken}
+                      calendarId={selected.id}
+                      name={selected.name}
+                      disabled={
+                        loading ||
+                        busy ||
+                        expired ||
+                        unavailable ||
+                        !!editor ||
+                        eventEditorOpen
+                      }
+                      onLeft={refresh}
+                      onBusyChange={setBusy}
+                      onSessionExpired={handleSessionExpired}
+                    />
+                  )}
                   {showSharing && (
                     <button
                       className={`pill-button${sharingOpen ? ' is-active' : ''}`}

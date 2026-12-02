@@ -9,6 +9,8 @@ export interface Profile {
 export interface LoginResult {
   accessToken: string | null
   message: string
+  refreshToken?: string
+  expiresAt?: number
 }
 
 /** Consume callback credentials before rendering or making API requests. */
@@ -20,12 +22,15 @@ export function readLoginCallback(): LoginResult {
   try {
     const pending = sessionStorage.getItem(LOGIN_KEY)
     sessionStorage.removeItem(LOGIN_KEY)
-    const accessToken = url.searchParams.get('access_token')
-    const lifetime = Number(url.searchParams.get('expires_in'))
+    const parameters = url.hash
+      ? new URLSearchParams(url.hash.slice(1))
+      : url.searchParams
+    const accessToken = parameters.get('access_token')
+    const lifetime = Number(parameters.get('expires_in'))
     if (
       !pending ||
       !accessToken ||
-      url.searchParams.get('token_type') !== 'Bearer' ||
+      parameters.get('token_type') !== 'Bearer' ||
       !Number.isSafeInteger(lifetime) ||
       lifetime <= 0
     ) {
@@ -34,7 +39,12 @@ export function readLoginCallback(): LoginResult {
         message: 'Login could not be completed. Please sign in again.',
       }
     }
-    return { accessToken, message: '' }
+    return {
+      accessToken,
+      refreshToken: parameters.get('refresh_token') || undefined,
+      expiresAt: Date.now() + lifetime * 1000,
+      message: '',
+    }
   } catch {
     return {
       accessToken: null,
