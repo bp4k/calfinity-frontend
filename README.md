@@ -21,6 +21,8 @@ npm run dev
 ```
 
 Open the URL printed in the terminal. The sign-in page renders without the backend. Signing in requires the backend and Keycloak.
+To run the whole stack locally (PostgreSQL, Keycloak, backend, and frontend), use
+`./LOCAL_RUN.sh run`; see [LOCALDEV.md](LOCALDEV.md).
 Use npm and commit `package-lock.json` when dependencies change.
 
 ## Commands
