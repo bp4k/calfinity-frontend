@@ -1,9 +1,11 @@
+import CalendarSubscriptions from '../components/CalendarSubscriptions'
 import CalendarDisplay from '../calendar/CalendarWorkspace'
 import type { SlotSelection } from '../calendar/CalendarWorkspace'
 import MiniMonth from '../calendar/MiniMonth'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
 import EventEditor from '../components/EventEditor'
+import InvitationInbox from '../components/InvitationInbox'
 import Icon from '../components/Icons'
 import Modal from '../components/Modal'
 import { addHours, isToday, startOfHour } from 'date-fns'
@@ -370,6 +372,17 @@ export default function CalendarWorkspace({
             </button>
           )}
           <MiniMonth value={focusDate} onChange={setFocusDate} />
+          <div className="sidebar-invitations">
+            <InvitationInbox
+              accessToken={accessToken}
+              disabled={
+                loading || busy || expired || !!editor || eventEditorOpen
+              }
+              onAccepted={refresh}
+              onSessionExpired={handleSessionExpired}
+              onBusyChange={setBusy}
+            />
+          </div>
           <div className="sidebar-section-header">
             <span>Calendars</span>
             <button
@@ -609,6 +622,17 @@ export default function CalendarWorkspace({
                   </aside>
                 )}
               </div>
+              {selected.currentUserRole === 'OWNER' &&
+                !expired &&
+                !unavailable && (
+                  <div className="calendar-footer-card">
+                    <CalendarSubscriptions
+                      key={`subscriptions-${selected.id}`}
+                      accessToken={accessToken}
+                      calendarId={selected.id}
+                    />
+                  </div>
+                )}
             </div>
           ) : (
             <div className="empty-state">

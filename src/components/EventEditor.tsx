@@ -2,8 +2,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, createEventApi } from '../lib/api'
 import type { EventModel, SourceDateDto } from '../lib/api'
+import type {
+  RecurrenceFrequency,
+  RecurrencePreviewOccurrence,
+} from '../lib/api/events'
 import type { Calendar } from '../lib/api/calendars'
-import { eventRequest } from '../lib/event-form'
+import { eventRequest, weekdays } from '../lib/event-form'
 import type { EventDraft, EventFieldErrors } from '../lib/event-form'
 
 function localDate(date: Date) {
@@ -88,6 +92,12 @@ export default function EventEditor({
   const [needsRefresh, setNeedsRefresh] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [preview, setPreview] = useState<RecurrencePreviewOccurrence[] | null>(
+    null,
+  )
+  const [previewBusy, setPreviewBusy] = useState(false)
+  const [previewError, setPreviewError] = useState('')
+  const previewRequest = useRef<AbortController | null>(null)
   const mutation = useRef<AbortController | null>(null)
   const title = useRef<HTMLInputElement>(null)
   const id = useId()
@@ -101,12 +111,11 @@ export default function EventEditor({
         if (controller.signal.aborted) return
         if (
           event.calendarId !== calendar.id ||
-          event.sourceSystem !== 'GREGORIAN' ||
-          event.recurrence
+          event.sourceSystem !== 'GREGORIAN'
         ) {
           setBlocked(true)
           setMessage(
-            'Only one-time Gregorian events in this calendar can be edited yet.',
+            'Only Gregorian events in this calendar can be edited yet.',
           )
         } else {
           setOriginal(event)
@@ -120,6 +129,14 @@ export default function EventEditor({
             endDate: dateInput(event.sourceEnd),
             endTime: event.sourceEnd?.time ?? '',
             timeZone: event.timeZone ?? initialDraft().timeZone,
+            repeat: event.recurrence?.frequency ?? '',
+            repeatInterval: String(event.recurrence?.interval ?? 1),
+            repeatDays: event.recurrence?.daysOfWeek ?? [],
+            repeatCount:
+              event.recurrence?.occurrenceCount == null
+                ? ''
+                : String(event.recurrence.occurrenceCount),
+            repeatUntil: dateInput(event.recurrence?.endDate),
           })
         }
         setLoading(false)
@@ -145,7 +162,10 @@ export default function EventEditor({
 
   useEffect(() => {
     title.current?.focus()
-    return () => mutation.current?.abort()
+    return () => {
+      mutation.current?.abort()
+      previewRequest.current?.abort()
+    }
   }, [])
   useEffect(() => {
     if (!dirty) return
@@ -158,10 +178,15 @@ export default function EventEditor({
   }, [dirty])
 
   function change<K extends keyof EventDraft>(field: K, value: EventDraft[K]) {
+    clearPreview()
     setDirty(true)
     setConfirmDiscard(false)
     setDraft((previous) => {
       const next = { ...previous, [field]: value }
+      if (field === 'repeat' && value && !previous.repeat) {
+        next.repeatInterval = previous.repeatInterval || '1'
+        next.repeatCount = previous.repeatCount || '10'
+      }
       if (field === 'allDay' && value && next.endDate <= next.startDate) {
         const date = new Date(`${next.startDate}T12:00:00Z`)
         if (!Number.isNaN(date.getTime())) {
@@ -171,6 +196,69 @@ export default function EventEditor({
       }
       return next
     })
+  }
+
+  function clearPreview() {
+    previewRequest.current?.abort()
+    previewRequest.current = null
+    setPreviewBusy(false)
+    setPreview(null)
+    setPreviewError('')
+  }
+
+  async function previewRecurrence() {
+    if (
+      previewRequest.current ||
+      mutation.current ||
+      blocked ||
+      loading ||
+      loadFailed
+    )
+      return
+    const { request, errors } = eventRequest(draft, calendar.id)
+    setErrors(errors)
+    if (Object.keys(errors).length) return
+    const controller = new AbortController()
+    previewRequest.current = controller
+    setPreview(null)
+    setPreviewError('')
+    setPreviewBusy(true)
+    try {
+      const result = await events.previewRecurrence(
+        {
+          allDay: request.allDay,
+          timeZone: request.allDay ? 'UTC' : request.timeZone!,
+          sourceSystem: request.sourceSystem,
+          sourceStart: request.sourceStart,
+          sourceEnd: request.sourceEnd ?? request.sourceStart,
+          recurrence: request.recurrence,
+        },
+        { signal: controller.signal },
+      )
+      if (!controller.signal.aborted) setPreview(result)
+    } catch (error) {
+      if (controller.signal.aborted) return
+      if (error instanceof ApiError && error.status === 401) {
+        setBlocked(true)
+        onSessionExpired()
+      }
+      const reason =
+        error instanceof ApiError &&
+        error.body &&
+        typeof error.body === 'object'
+          ? (error.body as { message?: unknown }).message
+          : undefined
+      setPreviewError(
+        typeof reason === 'string'
+          ? reason
+          : 'Unable to preview occurrences. Try again.',
+      )
+    } finally {
+      if (!controller.signal.aborted) {
+        previewRequest.current = null
+        setPreviewBusy(false)
+      }
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -191,6 +279,7 @@ export default function EventEditor({
       setMessage('Check the highlighted event fields.')
       return
     }
+    clearPreview()
     const controller = new AbortController()
     mutation.current = controller
     setBusy(true)
@@ -287,6 +376,9 @@ export default function EventEditor({
         />
         In {calendar.name}. Dates use the Gregorian calendar.
       </p>
+      {original?.recurrence && (
+        <p className="muted">Changes apply to the entire recurring series.</p>
+      )}
       {loading && <p role="status">Loading event…</p>}
       {message && (
         <div role="alert" className="error">
@@ -440,7 +532,118 @@ export default function EventEditor({
             {error('timeZone')}
           </>
         )}
+        <fieldset aria-describedby={describedBy('recurrence')}>
+          <legend>Recurrence</legend>
+          <label htmlFor={`${id}-repeat`}>Repeat</label>
+          <select
+            id={`${id}-repeat`}
+            value={draft.repeat ?? ''}
+            onChange={(event) =>
+              change('repeat', event.target.value as RecurrenceFrequency | '')
+            }
+          >
+            <option value="">Does not repeat</option>
+            <option value="DAILY">Daily</option>
+            <option value="WEEKLY">Weekly</option>
+            <option value="SELECTED_DAYS">Selected weekdays</option>
+            <option value="MONTHLY">Monthly</option>
+          </select>
+          {draft.repeat && (
+            <>
+              <label htmlFor={`${id}-interval`}>Repeat interval</label>
+              <input
+                id={`${id}-interval`}
+                type="number"
+                min="1"
+                step="1"
+                value={draft.repeatInterval ?? '1'}
+                onChange={(event) =>
+                  change('repeatInterval', event.target.value)
+                }
+              />
+              {draft.repeat === 'SELECTED_DAYS' && (
+                <fieldset>
+                  <legend>Weekdays</legend>
+                  {weekdays.map((day) => (
+                    <label key={day}>
+                      <input
+                        type="checkbox"
+                        checked={draft.repeatDays?.includes(day) ?? false}
+                        onChange={(event) =>
+                          change(
+                            'repeatDays',
+                            event.target.checked
+                              ? [...(draft.repeatDays ?? []), day]
+                              : (draft.repeatDays ?? []).filter(
+                                  (value) => value !== day,
+                                ),
+                          )
+                        }
+                      />
+                      {day[0] + day.slice(1).toLowerCase()}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              <label htmlFor={`${id}-count`}>Occurrence count</label>
+              <input
+                id={`${id}-count`}
+                type="number"
+                min="1"
+                step="1"
+                value={draft.repeatCount ?? ''}
+                onChange={(event) => change('repeatCount', event.target.value)}
+              />
+              <label htmlFor={`${id}-until`}>Repeat until (inclusive)</label>
+              <input
+                id={`${id}-until`}
+                type="date"
+                value={draft.repeatUntil ?? ''}
+                onChange={(event) => change('repeatUntil', event.target.value)}
+              />
+              <p>
+                Enter a count, an end date, or both. The earlier limit wins. The
+                first event counts; monthly repeats skip months without that
+                date.
+              </p>
+              <button
+                type="button"
+                disabled={previewBusy}
+                onClick={previewRecurrence}
+              >
+                {previewBusy ? 'Loading preview...' : 'Preview recurrence'}
+              </button>
+            </>
+          )}
+          {error('recurrence')}
+        </fieldset>
       </fieldset>
+      {previewError && <p role="alert">{previewError}</p>}
+      {preview && (
+        <section aria-label="Recurrence preview">
+          <p>{preview.length} occurrences. Preview does not save changes.</p>
+          <ol>
+            {preview.slice(0, 20).map((occurrence) => (
+              <li key={occurrence.gregorianStart}>
+                {occurrence.allDay
+                  ? occurrence.gregorianStart.slice(0, 10)
+                  : new Date(occurrence.gregorianStart).toLocaleString(
+                      undefined,
+                      { timeZone: draft.timeZone.trim() },
+                    )}
+                {' to '}
+                {occurrence.allDay
+                  ? `${occurrence.gregorianEnd.slice(0, 10)} (exclusive)`
+                  : new Date(occurrence.gregorianEnd).toLocaleString(
+                      undefined,
+                      { timeZone: draft.timeZone.trim() },
+                    )}
+              </li>
+            ))}
+          </ol>
+          {preview.length > 20 && <p>Showing the first 20 occurrences.</p>}
+        </section>
+      )}
       <div className="actions">
         <button
           className="primary"

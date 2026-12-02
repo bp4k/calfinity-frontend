@@ -1,4 +1,9 @@
-import type { CreateEventRequestDto, SourceDateDto } from './api/events'
+import type {
+  CreateEventRequestDto,
+  RecurrenceFrequency,
+  RecurrenceRuleDto,
+  SourceDateDto,
+} from './api/events'
 
 export interface EventDraft {
   title: string
@@ -10,7 +15,22 @@ export interface EventDraft {
   endDate: string
   endTime: string
   timeZone: string
+  repeat?: RecurrenceFrequency | ''
+  repeatInterval?: string
+  repeatDays?: string[]
+  repeatCount?: string
+  repeatUntil?: string
 }
+
+export const weekdays = [
+  'MONDAY',
+  'TUESDAY',
+  'WEDNESDAY',
+  'THURSDAY',
+  'FRIDAY',
+  'SATURDAY',
+  'SUNDAY',
+]
 
 export type EventFieldErrors = Record<string, string>
 
@@ -81,6 +101,39 @@ export function eventRequest(
       errors.timeZone = 'Enter a valid time zone, such as America/New_York.'
     }
   }
+  let recurrence: RecurrenceRuleDto | undefined
+  if (draft.repeat) {
+    const interval = Number(draft.repeatInterval)
+    const count = draft.repeatCount ? Number(draft.repeatCount) : undefined
+    const until = draft.repeatUntil ? dateParts(draft.repeatUntil) : undefined
+    if (!Number.isSafeInteger(interval) || interval < 1)
+      errors.recurrence = 'Repeat interval must be a positive whole number.'
+    else if (count !== undefined && (!Number.isSafeInteger(count) || count < 1))
+      errors.recurrence = 'Occurrence count must be a positive whole number.'
+    else if (
+      draft.repeatUntil &&
+      (!until || draft.repeatUntil < draft.startDate)
+    )
+      errors.recurrence =
+        'Repeat until must be a valid date on or after the start date.'
+    else if (count === undefined && !until)
+      errors.recurrence = 'Enter an occurrence count or a repeat-until date.'
+    else if (draft.repeat === 'SELECTED_DAYS' && start) {
+      const day = new Date(`${draft.startDate}T12:00:00Z`).getUTCDay()
+      if (!draft.repeatDays?.includes(weekdays[(day + 6) % 7]))
+        errors.recurrence =
+          'Selected weekdays must include the start date’s weekday.'
+    }
+    recurrence = {
+      frequency: draft.repeat,
+      interval,
+      ...(draft.repeat === 'SELECTED_DAYS' && {
+        daysOfWeek: draft.repeatDays ?? [],
+      }),
+      occurrenceCount: count,
+      endDate: until || undefined,
+    }
+  }
   return {
     errors,
     request: {
@@ -91,6 +144,7 @@ export function eventRequest(
       allDay: draft.allDay,
       timeZone: draft.allDay ? undefined : draft.timeZone.trim(),
       sourceSystem: 'GREGORIAN',
+      ...(recurrence && { recurrence }),
       sourceStart: {
         ...(start ?? { year: 0, month: 0, day: 0 }),
         ...(!draft.allDay && {

@@ -1435,6 +1435,98 @@ p.error {
   color: var(--on-danger-container);
 }
 
+/* Subscription links card under the calendar */
+.calendar-footer-card {
+  margin: 0 12px 12px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.calendar-footer-card p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.calendar-footer-card ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.calendar-footer-card li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-soft);
+  color: var(--text-2);
+}
+.calendar-footer-card label {
+  font-weight: 400;
+  color: var(--text-2);
+}
+.calendar-footer-card input {
+  margin-top: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
+/* Invitation inbox in the sidebar */
+.sidebar-invitations {
+  padding: 0 4px 8px 8px;
+}
+.sidebar-invitations > section > button {
+  width: 100%;
+  justify-content: flex-start;
+  border: none;
+  color: var(--text);
+  font-weight: 500;
+  padding: 0 12px;
+}
+.sidebar-invitations > section > button:hover:not(:disabled) {
+  background-color: var(--hover);
+}
+.sidebar-invitations > section > button[aria-expanded='true'] {
+  background: var(--surface-2);
+}
+.sidebar-invitations > section > div {
+  margin-top: 6px;
+  padding: 8px 12px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.sidebar-invitations h3 {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0 0 8px;
+}
+.sidebar-invitations p {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+.sidebar-invitations p[role='alert'] {
+  color: var(--danger);
+}
+.sidebar-invitations ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.sidebar-invitations li {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.sidebar-invitations li button,
+.sidebar-invitations > section > div > button {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+  justify-self: start;
+}
+
 /* ---------- Sharing ---------- */
 .sharing-panel h4 {
   font-size: 18px;

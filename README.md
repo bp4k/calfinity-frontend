@@ -154,9 +154,9 @@ not been confirmed. No deployment workflow is configured yet.
 ## Next work
 
 Login/callback handling, profile loading, and calendar management are implemented.
-Calendar views and owner-managed membership controls are also implemented. Event
-management, invitation acceptance, recurrence, calendar conversion, and
-synchronization remain follow-up work.
+Calendar views, event management, owner-managed membership controls, and invitation
+acceptance are implemented. Calendar conversion and external synchronization
+remain follow-up work.
 
 ## Authentication setup
 
@@ -235,8 +235,7 @@ Owners and editors can also select an event and choose **Delete event**, then
 same occurrence range; failures do not show success. **Keep event** cancels the
 confirmation. Viewers have no delete controls. The workspace tests cover test-plan
 BB-06 (delete then reload), confirmation, failed requests, and permissions using
-mocked HTTP responses. Recurrence and non-Gregorian event editing/creation remain
-separate work.
+mocked HTTP responses. Non-Gregorian event editing/creation remains separate work.
 
 For local integration, start the backend with PostgreSQL and Keycloak configured,
 set `API_PROXY_TARGET` if needed, and sign in with a callback URL in `VALID_REDIRECTS`.
@@ -248,6 +247,32 @@ The initial scaffold contains a calendar placeholder. Authentication, the calend
 event management, sharing, recurrence, calendar conversion, and synchronization will
 be implemented in subsequent PRs.
 
+## Recurring event editor
+
+The event editor supports daily, weekly, selected-weekday, and monthly Gregorian
+series. Set a positive interval and a count, an inclusive end date, or both (the
+earlier limit wins). Selected weekdays must include the start date's weekday.
+Counts include the first event; monthly rules skip dates absent from later months.
+Backend validation enforces the configured series limit (500 by default).
+
+**Preview recurrence** calls the authenticated backend preview endpoint without
+saving. Timed previews show the event's time zone; all-day previews show date-only
+values and exclusive ends. The first 20 results are shown with the total count.
+Changing any draft field cancels and clears preview. Preview and save failures
+preserve the draft. Preview does not guarantee that a subsequent save succeeds.
+
+Editing any instance loads the parent event and updates the entire series with
+its current version. Choose **Does not repeat** to make the series one-time.
+Individual-instance edits are not supported. Existing conflict/permission recovery
+and unsaved-change confirmation apply to recurring events too.
+
+The preview endpoint requires an end and time zone: for a missing end the client
+sends the start (backend previews one all-day day or a timed point), and all-day
+previews use UTC. Saves keep their original optional-end contract. Tests cover
+BB-10/BB-19 inclusive rules, BB-11 invalid limits, all four frequencies, preview/save
+payload parity, whole-series editing/removal, cancellation, and failure recovery.
+Component tests mock HTTP; live browser/backend verification remains necessary.
+
 ## Calendar display
 
 The authenticated workspace displays the selected calendar with React Big Calendar
@@ -257,7 +282,7 @@ Timed events use the browser time zone; all-day dates retain their calendar date
 Selecting an event opens its details. Requests are cancelled when selection changes.
 
 The backend currently projects stored one-time Gregorian and Hijri events.
-Persisted recurrence and Malayalam conversion remain separate unfinished features.
+Stored Gregorian recurring events are expanded by the backend. Malayalam conversion remains unfinished.
 
 ## Calendar sharing
 
@@ -276,10 +301,26 @@ user IDs explicitly rather than inventing names. Invited emails must belong to a
 user who has already made an authenticated request to the backend. No email
 delivery is implied by creating an invitation.
 
-**Pending invitations do not grant access.** The backend has no invitation
-acceptance endpoint yet, so this frontend does not offer acceptance or an invitation
-inbox. This is a dependency for a complete end-to-end sharing flow. The UI can
-create, modify, and revoke pending invitations in the meantime.
+**Pending invitations do not grant access.** Choose **Invitations** in the
+workspace to load your pending invitations, including when you have no calendars.
+Each entry shows the calendar name and offered role. **Accept invitation** calls
+`POST /api/v1/invitations/{calendarId}/accept` with a bearer token and no body;
+identity and permissions come from the backend. A confirmed ACTIVE response
+removes the invitation and refreshes calendars so the shared calendar appears.
+`GET /api/v1/invitations` returns the inbox; **Refresh invitations** reloads it.
+The UI does not send a user ID or request a different role during acceptance.
+
+Loading/empty/error states, revoked invitations, authentication expiry, duplicate
+submissions, and cancellation are handled. Failed requests never show a successful
+acceptance and are not retried automatically. After an uncertain response, refresh
+the inbox and calendars to check server state. Inbox actions are disabled during
+calendar/event drafts and workspace mutations, so accepting cannot discard a draft.
+There is no invitation decline control in this increment.
+
+Component tests mock HTTP and cover the invitation contract and failures. Workspace
+tests cover BB-12: a recipient with no calendars accepts a viewer/editor invitation,
+the calendar list refreshes, and event creation controls match the accepted role.
+Verify the full owner-invite/recipient-accept flow with two real accounts as well.
 
 Member loading is lazy, with explicit reload/retry. A 401 uses workspace sign-in
 recovery. Permission loss or a missing member/calendar blocks further actions until
@@ -291,8 +332,7 @@ server mutation may still persist and will be visible on the next member load.
 
 To verify with a backend, sign in with two accounts once so both are known users.
 As the owner, invite the other email, verify Pending, change its role, and confirm
-or cancel revocation. Pending users should not see the calendar. To verify active
-member/editor behavior before acceptance exists, use a seeded active membership.
+or cancel revocation. Pending users should not see the calendar. As the recipient, open Invitations, accept, and verify access matches the offered role.
 Also verify unknown email (404), duplicate invite (409), permission loss (403), and
 expired authentication (401). Automated tests mock these HTTP responses; they do
 not establish live backend connectivity.
@@ -340,3 +380,19 @@ Repeat with an empty range, then verify revoked access, token expiry, unsupporte
 conversion, and offline failures. Change range during a delayed export and confirm
 no obsolete file is downloaded. Automated tests mock responses and the browser
 download trigger; they do not verify live backend connectivity or external apps.
+
+## Read-only calendar subscriptions
+
+Calendar owners can create, list, and revoke subscription links from the calendar
+workspace. Add a new link to a client using its calendar-by-URL feature. The
+client controls the refresh schedule. Each refresh includes the calendar's
+current active events, including edits and deletions.
+
+The API returns the feed URL once, at creation. Anyone with the link can read
+the calendar, so use HTTPS and treat the URL as a credential. Only the token
+hash is stored in the database. Keep the URL out of access logs when deploying
+the feed route. Revocation blocks future requests. Clients may retain previously
+downloaded data.
+
+These links use iCalendar feeds. CalDAV discovery, client write-back, and
+persisted recurring series require further implementation.
