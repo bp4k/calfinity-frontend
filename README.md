@@ -396,3 +396,39 @@ downloaded data.
 
 These links use iCalendar feeds. CalDAV discovery, client write-back, and
 persisted recurring series require further implementation.
+
+## Two-way CalDAV setup
+
+Choose **Connect a calendar app** in the workspace, then **Generate app password**.
+Copy the server, username, and password into an Other/CalDAV account in Apple
+Calendar, or into DAVx5 URL/username login on Android. Select the discovered
+calendars in the mobile client. Each app password covers the user's owned and
+accepted shared calendars, and viewers remain read-only. Use a separate password
+for each device; revoke it from this panel to stop that device's future requests.
+This does not remove calendar data already cached on the device.
+
+Passwords are returned once and stay only in component memory while displayed.
+Closing the panel hides the secret; subsequent lists do not retrieve it. A lost
+password must be revoked and replaced. Browser bearer tokens never appear in
+setup URLs or serve as CalDAV passwords. Loading, empty/error, expired-session,
+duplicate-click, and cancellation states use the existing shared API client.
+
+The backend CalDAV PR #28 and V8 migration must deploy first (after conversion PR #27's V7 migration). Calls use
+`/api/v1/caldav-credentials`; the CalDAV server is `/caldav/` on the configured
+backend origin. The backend or reverse proxy must serve `/caldav/**` and
+`/.well-known/caldav` and preserve Authorization and WebDAV methods. Vite proxies
+these routes locally, but phones require a reachable HTTPS server. The existing
+ICS subscription links remain a separate read-only option.
+
+Create/edit/delete synchronize in both directions when the mobile app refreshes.
+Use the web UI for calendar creation and sharing. Recurrence follows Calfinity's
+bounded rules; whole-series editing is supported, with individual-instance changes
+and unbounded rules rejected. No Google provider setup is involved.
+
+The testing document excludes external synchronization. Automated component tests
+cover credential creation/revocation, one-time display, loading/authentication
+failures, cancellation and duplicate submissions. Backend tests cover protocol
+behavior. A real iPhone/Android check remains necessary: connect, create/edit/delete
+from both ends, sync a recurring series, check viewer restrictions, and revoke a
+device password. Guides: https://support.apple.com/en-ie/guide/iphone/ipha0d932e96/26/ios/26
+and https://manual.davx5.com/accounts_collections.html.

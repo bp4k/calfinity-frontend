@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import SharingPanel from '../components/SharingPanel'
 import EventEditor from '../components/EventEditor'
 import InvitationInbox from '../components/InvitationInbox'
+import CalDavSettings from '../components/CalDavSettings'
 import Icon from '../components/Icons'
 import Modal from '../components/Modal'
 import { addHours, isToday, startOfHour } from 'date-fns'
@@ -372,6 +373,11 @@ export default function CalendarWorkspace({
             </button>
           )}
           <MiniMonth value={focusDate} onChange={setFocusDate} />
+          <CalDavSettings
+            accessToken={accessToken}
+            disabled={expired}
+            onSessionExpired={handleSessionExpired}
+          />
           <div className="sidebar-invitations">
             <InvitationInbox
               accessToken={accessToken}
