@@ -99,9 +99,9 @@ After a reboot, run `docker start calfinity-postgres calfinity-keycloak`.
 In the admin console (http://localhost:8084/admin, `admin` / `admin`):
 
 1. **Create realm** named `calfinity`.
-2. **Realm settings → Tokens**: set _Access Token Lifespan_ to 8 hours. The
-   frontend keeps the token in memory and cannot refresh it, so the default of
-   5 minutes forces you to sign in again very often.
+2. Keep normal realm token lifetimes. The frontend can refresh access tokens and
+   restore the saved session after reload; the backend client must be allowed to
+   use refresh tokens. Longer access-token lifetimes are not required.
 3. **Clients → Create client**: client ID `calfinity-backend`, type OpenID
    Connect. Turn on _Client authentication_ and keep _Standard flow_ on.
    - Valid redirect URIs: `http://localhost:8080/login/oauth2/code/*` and
@@ -122,7 +122,7 @@ DATABASE_USERNAME=calfinity
 DATABASE_PASSWORD=calfinity
 IDP_URI=http://localhost:8084/realms/calfinity
 IDP_CLIENT_ID=calfinity-backend
-IDP_CLIENT_SECRET=<secret from step 2>
+IDP_CLIENT_SECRET='REPLACE_WITH_YOUR_LOCAL_CLIENT_SECRET'
 VALID_REDIRECTS=http://localhost:5173/auth/callback
 ```
 
@@ -176,8 +176,9 @@ python3 -m unittest discover -s tests/system -v
 - **"Login could not be completed" after signing in**: sign-in must start from
   the app's button in the same tab, and `VALID_REDIRECTS` must be exactly
   `http://localhost:5173/auth/callback`.
-- **"Your session has expired" every few minutes**: raise the realm's access
-  token lifespan (step 2.2).
+- **"Your session has expired" every few minutes**: check the refresh grant and
+  backend client secret, then sign in again. Do not extend token lifetimes just to
+  hide a refresh failure.
 - **Backend fails with `401` from Keycloak or `invalid_client`**: the client
   secret changed, for example after a Keycloak reset. Update
   `IDP_CLIENT_SECRET`. The script refreshes it on every `run`.

@@ -4,6 +4,17 @@ React and TypeScript frontend for Calfinity, a calendar application for personal
 
 Backend: https://github.com/bp4k/calfinity-backend
 
+## Project 2 release
+
+- [Live application (GCP)](https://calfinity-frontend-760370691478.us-east1.run.app)
+- [Project 2 Report (GitHub Pages)](https://bp4k.github.io/calfinity-backend/)
+- [Release Notes](RELEASE_NOTES.md)
+- [Install Guide](INSTALL_GUIDE.md)
+
+The report is a work-in-progress placeholder shared by both repositories. It will
+publish after the backend documentation PR is merged and Pages is enabled for
+`main` / `docs`; the report's setup instructions are in the backend Install Guide.
+
 ## Setup
 
 Use Node.js 22, matching `.nvmrc` and CI. If you use nvm:
@@ -103,7 +114,7 @@ build time. Use a relative `/api/v1` only when your hosting forwards API and
 OAuth requests to the backend.
 An absolute backend URL requires backend CORS to allow the frontend origin.
 `npm start` serves static files only; the Vite development proxy does not run on
-Cloud Run or with `npm run preview`. Production proxying must also preserve backend
+Cloud Run. Vite preview inherits the configured proxy for local preview only. Production proxying must also preserve backend
 login and OAuth callback routes.
 
 Variables prefixed with `VITE_` are visible in the browser. Never put secrets in them.
@@ -148,10 +159,9 @@ After all checks pass, it uploads `dist/` as the `frontend-build` artifact,
 available for 7 days from the workflow run's page in GitHub Actions.
 The build artifact is not a deployment.
 
-Before adding deployment, confirm the hosting provider, target cloud project,
-deployment credentials, production API URL and routing, and authentication settings
-with the team. Location Lens uses Google App Engine, but Calfinity's hosting has
-not been confirmed. No deployment workflow is configured yet.
+The application is hosted on Google Cloud Run. GitHub Actions validates the code;
+it does not deploy the application. See the [Install Guide](INSTALL_GUIDE.md#gcp-deployment)
+for source deployment, build-time API configuration, and secrets handling.
 
 ## Next work
 
@@ -182,8 +192,9 @@ HTTP request URLs. The app removes the entire callback URL from history before
 rendering and only accepts callbacks initiated in the same tab. Legacy access-token
 query callbacks remain readable during rollout.
 
-Access and refresh tokens stay in memory for the current page; reloading requires
-sign-in again. Only the pending-login marker is stored in sessionStorage. Before
+The active session lives in memory and is mirrored to localStorage so a reload
+can restore it. Sign-out clears the saved session. If storage is blocked, the
+session lasts only for the current page. The pending-login marker uses sessionStorage. Before
 an authenticated API call, credentials nearing expiry are rotated through
 `POST /api/v1/session/refresh`; concurrent requests share one refresh. Routine
 rotation preserves open editors. Invalid refresh credentials require sign-in;
@@ -200,8 +211,8 @@ Members can **Leave calendar** after confirmation; owners cannot leave their own
 calendar. Invitation recipients can accept or confirm **Decline invitation**. Both
 self-removal actions use `DELETE /api/v1/calendars/{id}/members/me`; failed responses
 keep the current UI state and request a refresh when the outcome is uncertain.
-The sharing list displays member emails returned by the backend, with ?Email
-unavailable? for missing directory data. IDs remain internal API identifiers.
+The sharing list displays member emails returned by the backend, with "Email
+unavailable" for missing directory data. IDs remain internal API identifiers.
 
 ## Calendar workspace
 
@@ -383,10 +394,9 @@ export URLs or filenames, and the Blob URL is revoked after the download starts.
 A download confirmation means the browser was asked to save it, not that the file
 was verified on disk.
 
-This implements a frontend publishing increment for task 8's `publishCalendar`
-groundwork. **It is not CalDAV subscription or two-way synchronization.** Subscription
-creation/revocation, discovery, Google connections, recurrence export, and external
-client interoperability remain follow-up work. No backend changes are included.
+ICS download is a one-way export. Read-only subscription links and two-way
+CalDAV are separate features described below. Google Calendar API integration is
+outside the selected MMFs; real-device CalDAV verification remains pending.
 
 Manual verification: with a running backend and a signed-in account, select an owned
 or shared calendar, navigate to a known range, and export. Confirm the file imports
@@ -409,8 +419,8 @@ hash is stored in the database. Keep the URL out of access logs when deploying
 the feed route. Revocation blocks future requests. Clients may retain previously
 downloaded data.
 
-These links use iCalendar feeds. CalDAV discovery, client write-back, and
-persisted recurring series require further implementation.
+These links are read-only iCalendar feeds, including saved recurring events.
+Use the separate CalDAV connection below for client write-back.
 
 ## Two-way CalDAV setup
 
