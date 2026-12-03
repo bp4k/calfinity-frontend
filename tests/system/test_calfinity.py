@@ -75,19 +75,22 @@ class CalfinitySystemTests(unittest.TestCase):
         locator = (By.XPATH, f'//button[normalize-space(.)="{label}" or @aria-label="{label}"]')
         return self.wait.until(conditions.element_to_be_clickable(locator), f"Button: {label}")
 
-    def choose_meeting_date(self):
-        month_label = (By.CSS_SELECTOR, ".mini-month-title")
-        displayed = self.wait.until(conditions.visibility_of_element_located(month_label)).text
-        month = datetime.strptime(displayed, "%B %Y").date()
-        distance = (MEETING_DATE.year - month.year) * 12 + MEETING_DATE.month - month.month
-        arrow = "Next month" if distance > 0 else "Previous month"
-        for _ in range(abs(distance)):
-            self.button(arrow).click()
-            self.wait.until(lambda browser: browser.find_element(*month_label).text != displayed)
-            displayed = self.browser.find_element(*month_label).text
-        picker = self.browser.find_element(By.CSS_SELECTOR, ".mini-month")
-        day_locator = (By.CSS_SELECTOR, 'button[aria-label$="April 5, 2027"]')
-        self.wait.until(lambda _: picker.find_element(*day_locator), f"April 5 in {displayed}").click()
+    def open_meeting_week(self):
+        # Open the plan's April 2027 calendar week on every run and after reload.
+        # Date.now() remains real for OAuth expiry and elapsed-time measurements.
+        anchor = json.dumps(f"{MEETING_DATE.isoformat()}T08:00:00Z")
+        self.browser.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
+            "source": f"""
+                if (location.origin === {json.dumps(FRONTEND)}) {{
+                    window.Date = new Proxy(Date, {{
+                        construct(target, args, newTarget) {{
+                            return Reflect.construct(target, args.length ? args : [{anchor}], newTarget);
+                        }},
+                    }});
+                }}
+            """,
+        })
+        self.open_work()
 
     def seed_event(self, title, day, start, end):
         return self.api("events", "POST", {
@@ -114,7 +117,7 @@ class CalfinitySystemTests(unittest.TestCase):
         """, self.form_input(label), value)
 
     def replace_title(self, title):
-        self.form_input("Event title").send_keys(Keys.CONTROL, "a", title)
+        self.form_input("Event title").send_keys(Keys.CONTROL, "a", Keys.NULL, title)
 
     def event(self, title):
         locator = (By.XPATH, f'//*[@aria-label="Calendar view"]//*[contains(@class, "rbc-event-content") and normalize-space(.)="{title}"]')
@@ -128,7 +131,6 @@ class CalfinitySystemTests(unittest.TestCase):
         self.assertIn(f"Apr 5, 2027, {end}", details.text)
 
     def create_meeting(self):
-        self.choose_meeting_date()
         self.button("New event").click()
         self.replace_title("Team Meeting")
         self.set_time("Start time", "10:00")
@@ -152,22 +154,20 @@ class CalfinitySystemTests(unittest.TestCase):
         self.assertFalse(self.browser.find_elements(By.CSS_SELECTOR, CALENDAR_VIEW))
 
     def test_bb_03_creates_timed_event(self):
-        self.open_work()
+        self.open_meeting_week()
         self.create_meeting()
         self.assert_event_details("Team Meeting", "10:00 AM", "11:00 AM")
 
     def test_bb_04_event_persists_after_refresh(self):
-        self.open_work()
+        self.open_meeting_week()
         self.create_meeting()
         self.event("Team Meeting")
         self.browser.refresh()
-        self.choose_meeting_date()
         self.assert_event_details("Team Meeting", "10:00 AM", "11:00 AM")
 
     def test_bb_05_edits_title_and_time(self):
         self.seed_event("Team Meeting", MEETING_DATE, "10:00", "11:00")
-        self.open_work()
-        self.choose_meeting_date()
+        self.open_meeting_week()
         self.event("Team Meeting").click()
         self.button("Edit event").click()
         self.replace_title("Project Meeting")
@@ -180,15 +180,13 @@ class CalfinitySystemTests(unittest.TestCase):
 
     def test_bb_06_deleted_event_stays_absent_after_refresh(self):
         event = self.seed_event("Team Meeting", MEETING_DATE, "10:00", "11:00")
-        self.open_work()
-        self.choose_meeting_date()
+        self.open_meeting_week()
         self.event("Team Meeting").click()
         self.button("Delete event").click()
         self.button("Confirm delete event").click()
         empty = (By.XPATH, '//*[normalize-space(text())="No events in this range."]')
         self.wait.until(conditions.visibility_of_element_located(empty))
         self.browser.refresh()
-        self.choose_meeting_date()
         self.wait.until(conditions.visibility_of_element_located(empty))
         stored = self.api(f"calendars/{self.calendar['id']}/events")
         self.assertNotIn(event["id"], {item["id"] for item in stored})
