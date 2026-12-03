@@ -19,6 +19,7 @@ FRONTEND = "http://localhost:5173"
 BACKEND = "http://localhost:8080/api/v1"
 MEETING_DATE = date(2027, 4, 5)
 CALENDAR_VIEW = '[aria-label="Calendar view"]'
+EVENT_CONTENT = f"{CALENDAR_VIEW} .rbc-event-content"
 
 
 def request(url, method="GET", data=None, headers=None):
@@ -120,8 +121,14 @@ class CalfinitySystemTests(unittest.TestCase):
         self.form_input("Event title").send_keys(Keys.CONTROL, "a", Keys.NULL, title)
 
     def event(self, title):
-        locator = (By.XPATH, f'//*[@aria-label="Calendar view"]//*[contains(@class, "rbc-event-content") and normalize-space(.)="{title}"]')
-        return self.wait.until(conditions.visibility_of_element_located(locator))
+        return self.wait.until(
+            lambda browser: next(
+                (event for event in browser.find_elements(By.CSS_SELECTOR, EVENT_CONTENT)
+                 if event.text == title and event.is_displayed()),
+                False,
+            ),
+            f"Visible event: {title}",
+        )
 
     def assert_event_details(self, title, start, end):
         self.event(title).click()
@@ -176,7 +183,8 @@ class CalfinitySystemTests(unittest.TestCase):
         self.button("Save event").click()
         self.assert_event_details("Project Meeting", "11:00 AM", "12:00 PM")
         self.assertNotIn("10:00 AM", self.browser.find_element(By.CSS_SELECTOR, '[aria-label="Event details"]').text)
-        self.assertFalse(self.browser.find_elements(By.CSS_SELECTOR, '.rbc-event[title="Team Meeting"]'))
+        displayed = self.browser.find_elements(By.CSS_SELECTOR, EVENT_CONTENT)
+        self.assertNotIn("Team Meeting", {element.text for element in displayed})
 
     def test_bb_06_deleted_event_stays_absent_after_refresh(self):
         event = self.seed_event("Team Meeting", MEETING_DATE, "10:00", "11:00")
