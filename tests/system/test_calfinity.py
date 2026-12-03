@@ -104,21 +104,21 @@ class CalfinitySystemTests(unittest.TestCase):
             "sourceEnd": source_date(day, end),
         })
 
-    def form_input(self, label):
-        locator = (By.XPATH, f'//input[@id=//label[normalize-space(.)="{label}"]/@for]')
-        return self.wait.until(conditions.visibility_of_element_located(locator))
+    def editor_input(self, field):
+        locator = (By.CSS_SELECTOR, f'[aria-label="Event editor"] input[id$="-{field}"]')
+        return self.wait.until(conditions.visibility_of_element_located(locator), f"Event editor input: {field}")
 
-    def set_time(self, label, value):
+    def set_time(self, field, value):
         # Native time inputs expose different keyboard segments across browser locales.
         self.browser.execute_script("""
             const [input, value] = arguments;
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('change', { bubbles: true }));
-        """, self.form_input(label), value)
+        """, self.editor_input(field), value)
 
     def replace_title(self, title):
-        self.form_input("Event title").send_keys(Keys.CONTROL, "a", Keys.NULL, title)
+        self.editor_input("title").send_keys(Keys.CONTROL, "a", Keys.NULL, title)
 
     def event(self, title):
         return self.wait.until(
@@ -130,18 +130,23 @@ class CalfinitySystemTests(unittest.TestCase):
             f"Visible event: {title}",
         )
 
-    def assert_event_details(self, title, start, end):
-        self.event(title).click()
+    def open_event_details(self, title):
+        # Select the event itself even when the calendar clips its title in a short slot.
+        self.browser.execute_script("arguments[0].closest('.rbc-event').click()", self.event(title))
         details = self.wait.until(conditions.visibility_of_element_located((By.CSS_SELECTOR, '[aria-label="Event details"]')))
         self.assertIn(title, details.text)
+        return details
+
+    def assert_event_details(self, title, start, end):
+        details = self.open_event_details(title)
         self.assertIn(f"Apr 5, 2027, {start}", details.text)
         self.assertIn(f"Apr 5, 2027, {end}", details.text)
 
     def create_meeting(self):
-        self.button("New event").click()
+        self.button("New event").send_keys(Keys.ENTER)
         self.replace_title("Team Meeting")
-        self.set_time("Start time", "10:00")
-        self.set_time("End time", "11:00")
+        self.set_time("start-time", "10:00")
+        self.set_time("end-time", "11:00")
         self.button("Save event").click()
 
     def test_bb_01_valid_credentials_open_owned_calendar(self):
@@ -175,11 +180,11 @@ class CalfinitySystemTests(unittest.TestCase):
     def test_bb_05_edits_title_and_time(self):
         self.seed_event("Team Meeting", MEETING_DATE, "10:00", "11:00")
         self.open_meeting_week()
-        self.event("Team Meeting").click()
+        self.open_event_details("Team Meeting")
         self.button("Edit event").click()
         self.replace_title("Project Meeting")
-        self.set_time("Start time", "11:00")
-        self.set_time("End time", "12:00")
+        self.set_time("start-time", "11:00")
+        self.set_time("end-time", "12:00")
         self.button("Save event").click()
         self.assert_event_details("Project Meeting", "11:00 AM", "12:00 PM")
         self.assertNotIn("10:00 AM", self.browser.find_element(By.CSS_SELECTOR, '[aria-label="Event details"]').text)
@@ -189,7 +194,7 @@ class CalfinitySystemTests(unittest.TestCase):
     def test_bb_06_deleted_event_stays_absent_after_refresh(self):
         event = self.seed_event("Team Meeting", MEETING_DATE, "10:00", "11:00")
         self.open_meeting_week()
-        self.event("Team Meeting").click()
+        self.open_event_details("Team Meeting")
         self.button("Delete event").click()
         self.button("Confirm delete event").click()
         empty = (By.XPATH, '//*[normalize-space(text())="No events in this range."]')
