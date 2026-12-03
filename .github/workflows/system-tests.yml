@@ -17,6 +17,7 @@ jobs:
     env:
       TZ: UTC
       VITE_API_BASE_URL: /api/v1
+      CALFINITY_FRONTEND_MODE: preview
       CALFINITY_BACKEND: ${{ github.workspace }}/.local-run/backend
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +45,9 @@ jobs:
           python -m pip install -r tests/system/requirements.txt
           npm ci
       - name: Start the isolated Calfinity stack
-        run: ./LOCAL_RUN.sh run
+        run: |
+          npm run build
+          ./LOCAL_RUN.sh run
       - name: Run the seven browser cases
         run: |
           set -a

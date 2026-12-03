@@ -156,7 +156,9 @@ stack. The tests create and remove their own calendars for the script's
 
 ```sh
 python3 -m pip install -r tests/system/requirements.txt
-VITE_API_BASE_URL=/api/v1 ./LOCAL_RUN.sh run
+npm ci
+VITE_API_BASE_URL=/api/v1 npm run build
+CALFINITY_FRONTEND_MODE=preview ./LOCAL_RUN.sh run
 set -a
 source .local-run/backend.env
 set +a

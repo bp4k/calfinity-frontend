@@ -307,7 +307,11 @@ start_frontend() {
     printf '    %sinstalling npm dependencies…%s\n' "$DIM" "$RESET"
     (cd "$FRONTEND_DIR" && npm ci --no-audit --no-fund >/dev/null)
   fi
-  launch frontend "$FRONTEND_DIR" npx vite --port "$FRONTEND_PORT" --strictPort
+  if [[ "${CALFINITY_FRONTEND_MODE:-dev}" == preview ]]; then
+    launch frontend "$FRONTEND_DIR" npx vite preview --port "$FRONTEND_PORT" --strictPort
+  else
+    launch frontend "$FRONTEND_DIR" npx vite --port "$FRONTEND_PORT" --strictPort
+  fi
   wait_for frontend "http://localhost:$FRONTEND_PORT/" '^200$' 60
   ok "Frontend ready — log: $(log_file frontend)"
 }

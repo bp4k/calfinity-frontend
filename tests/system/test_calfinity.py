@@ -121,12 +121,12 @@ class CalfinitySystemTests(unittest.TestCase):
         self.editor_input("title").send_keys(Keys.CONTROL, "a", Keys.NULL, title)
 
     def event(self, title):
+        locator = (
+            By.XPATH,
+            f'//*[@aria-label="Calendar view"]//*[contains(@class, "rbc-event-content") and normalize-space(.)="{title}"]',
+        )
         return self.wait.until(
-            lambda browser: next(
-                (event for event in browser.find_elements(By.CSS_SELECTOR, EVENT_CONTENT)
-                 if event.text == title and event.is_displayed()),
-                False,
-            ),
+            conditions.visibility_of_element_located(locator),
             f"Visible event: {title}",
         )
 
