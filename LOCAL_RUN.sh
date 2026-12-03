@@ -128,7 +128,14 @@ resolve_backend() {
 }
 
 # ---------- containers ----------
-container_state() { "${DOCKER[@]}" inspect -f '{{.State.Status}}' "$1" 2>/dev/null || echo missing; }
+container_state() {
+  local state
+  if state=$("${DOCKER[@]}" container inspect -f '{{.State.Status}}' "$1" 2>/dev/null); then
+    printf '%s\n' "$state"
+  else
+    echo missing
+  fi
+}
 
 ensure_container() {
   local name=$1

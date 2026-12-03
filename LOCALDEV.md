@@ -147,6 +147,22 @@ The port must stay 5173 because the backend only redirects to the exact URL in
 `VALID_REDIRECTS`. No frontend `.env.local` is needed: the API base defaults
 to `/api/v1`, and the dev proxy targets `http://localhost:8080`.
 
+## Project 2 browser tests
+
+The Selenium suite runs BB-01 through BB-06 and BB-18 in headless Chrome
+against PostgreSQL and the local Keycloak realm. Use a dedicated local test
+stack. The tests create and remove their own calendars for the script's
+`alex` fixture account. GitHub Actions runs the same suite on a fresh stack.
+
+```sh
+python3 -m pip install -r tests/system/requirements.txt
+VITE_API_BASE_URL=/api/v1 ./LOCAL_RUN.sh run
+set -a
+source .local-run/backend.env
+set +a
+python3 -m unittest discover -s tests/system -v
+```
+
 ## Troubleshooting
 
 - **`permission denied` on the Docker socket**: use `sudo docker`, or join the
