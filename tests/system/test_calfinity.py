@@ -11,7 +11,6 @@ from urllib.request import Request, urlopen
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -82,11 +81,16 @@ class CalfinitySystemTests(unittest.TestCase):
 
     def open_work(self):
         self.sign_in()
-        self.wait.until(conditions.visibility_of_element_located((By.CSS_SELECTOR, CALENDAR_VIEW)))
+        ready = (By.CSS_SELECTOR, f'{CALENDAR_VIEW}[aria-busy="false"]')
+        self.wait_for(conditions.visibility_of_element_located(ready), "Calendar finished loading")
 
     def button(self, label):
         locator = (By.XPATH, f'//button[normalize-space(.)="{label}" or @aria-label="{label}"]')
         return self.wait_for(conditions.element_to_be_clickable(locator), f"Button: {label}")
+
+    def activate(self, label):
+        # Activate the visible control without pointer movement dismissing a calendar popover.
+        self.browser.execute_script("arguments[0].click()", self.button(label))
 
     def wait_for(self, condition, description):
         try:
@@ -136,8 +140,8 @@ class CalfinitySystemTests(unittest.TestCase):
         locator = (By.CSS_SELECTOR, f'[aria-label="Event editor"] input[id$="-{field}"]')
         return self.wait_for(conditions.visibility_of_element_located(locator), f"Event editor input: {field}")
 
-    def set_time(self, field, value):
-        # Native time inputs expose different keyboard segments across browser locales.
+    def set_editor_value(self, field, value):
+        # Drive React's change handler even for the browser's segmented time inputs.
         self.browser.execute_script("""
             const [input, value] = arguments;
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -145,15 +149,12 @@ class CalfinitySystemTests(unittest.TestCase):
             input.dispatchEvent(new Event('change', { bubbles: true }));
         """, self.editor_input(field), value)
 
-    def replace_title(self, title):
-        self.editor_input("title").send_keys(Keys.CONTROL, "a", Keys.NULL, title)
-
     def event(self, title):
         locator = (
             By.XPATH,
             f'//*[@aria-label="Calendar view"]//*[contains(@class, "rbc-event-content") and normalize-space(.)="{title}"]',
         )
-        return self.wait.until(
+        return self.wait_for(
             conditions.visibility_of_element_located(locator),
             f"Visible event: {title}",
         )
@@ -171,11 +172,11 @@ class CalfinitySystemTests(unittest.TestCase):
         self.assertIn(f"Apr 5, 2027, {end}", details.text)
 
     def create_meeting(self):
-        self.button("New event").send_keys(Keys.ENTER)
-        self.replace_title("Team Meeting")
-        self.set_time("start-time", "10:00")
-        self.set_time("end-time", "11:00")
-        self.button("Save event").click()
+        self.activate("New event")
+        self.set_editor_value("title", "Team Meeting")
+        self.set_editor_value("start-time", "10:00")
+        self.set_editor_value("end-time", "11:00")
+        self.activate("Save event")
 
     def test_bb_01_valid_credentials_open_owned_calendar(self):
         self.open_work()
@@ -209,11 +210,11 @@ class CalfinitySystemTests(unittest.TestCase):
         self.seed_event("Team Meeting", MEETING_DATE, "10:00", "11:00")
         self.open_meeting_week()
         self.open_event_details("Team Meeting")
-        self.button("Edit event").click()
-        self.replace_title("Project Meeting")
-        self.set_time("start-time", "11:00")
-        self.set_time("end-time", "12:00")
-        self.button("Save event").click()
+        self.activate("Edit event")
+        self.set_editor_value("title", "Project Meeting")
+        self.set_editor_value("start-time", "11:00")
+        self.set_editor_value("end-time", "12:00")
+        self.activate("Save event")
         self.assert_event_details("Project Meeting", "11:00 AM", "12:00 PM")
         self.assertNotIn("10:00 AM", self.browser.find_element(By.CSS_SELECTOR, '[aria-label="Event details"]').text)
         displayed = self.browser.find_elements(By.CSS_SELECTOR, EVENT_CONTENT)
@@ -223,8 +224,8 @@ class CalfinitySystemTests(unittest.TestCase):
         event = self.seed_event("Team Meeting", MEETING_DATE, "10:00", "11:00")
         self.open_meeting_week()
         self.open_event_details("Team Meeting")
-        self.button("Delete event").click()
-        self.button("Confirm delete event").click()
+        self.activate("Delete event")
+        self.activate("Confirm delete event")
         empty = (By.XPATH, '//*[normalize-space(text())="No events in this range."]')
         self.wait.until(conditions.visibility_of_element_located(empty))
         self.browser.refresh()
