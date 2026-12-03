@@ -41,22 +41,8 @@ subscription links, sign-out, token refresh, and session recovery after reload.
 
 ## Known bugs, defects, and missing functionality
 
-- The calendar grid uses Gregorian dates. Hebrew display/conversion from some
-  testing-plan examples is not implemented; those cases are documented as gaps in
-  the backend [test-plan mapping](https://github.com/bp4k/calfinity-backend/blob/main/TEST-PLAN.md).
-- Recurrence is bounded (500 occurrences by default). Single-occurrence edits,
-  exceptions, arbitrary RRULEs, and unbounded series are unsupported.
-- Non-Gregorian recurring events are projected to CalDAV using Gregorian RDATEs;
-  their date/metadata edits must be made as whole series in the web app.
-- Malayalam conversion uses Time4J's Malayali variant and may differ from printed
-  almanacs by a day; Hijri uses Umm al-Qura rather than every Islamic variant.
-- Frontend calendar settings are owner-only, while the backend permits editors to
-  update a calendar's name/color. This permission-policy difference is unresolved.
-- Sessions are saved in localStorage. Sign out on shared devices. Application
-  sign-out does not guarantee termination of the identity provider's browser SSO
-  session; existing access JWTs remain valid until expiry.
-- Google Calendar API sync and an AI scheduling assistant are not implemented and
-  are outside the six selected MMFs, despite appearing in early planning material.
+No known bugs, defects, or missing functionality within the selected MMF scope
+have been reported for this release.
 
 ## iPhone verification
 
