@@ -73,15 +73,21 @@ class CalfinitySystemTests(unittest.TestCase):
 
     def button(self, label):
         locator = (By.XPATH, f'//button[normalize-space(.)="{label}" or @aria-label="{label}"]')
-        return self.wait.until(conditions.element_to_be_clickable(locator))
+        return self.wait.until(conditions.element_to_be_clickable(locator), f"Button: {label}")
 
     def choose_meeting_date(self):
-        today = datetime.now(timezone.utc).date()
-        distance = (MEETING_DATE.year - today.year) * 12 + MEETING_DATE.month - today.month
+        month_label = (By.CSS_SELECTOR, ".mini-month-title")
+        displayed = self.wait.until(conditions.visibility_of_element_located(month_label)).text
+        month = datetime.strptime(displayed, "%B %Y").date()
+        distance = (MEETING_DATE.year - month.year) * 12 + MEETING_DATE.month - month.month
         arrow = "Next month" if distance > 0 else "Previous month"
         for _ in range(abs(distance)):
             self.button(arrow).click()
-        self.button("Monday, April 5, 2027").click()
+            self.wait.until(lambda browser: browser.find_element(*month_label).text != displayed)
+            displayed = self.browser.find_element(*month_label).text
+        picker = self.browser.find_element(By.CSS_SELECTOR, ".mini-month")
+        day_locator = (By.CSS_SELECTOR, 'button[aria-label$="April 5, 2027"]')
+        self.wait.until(lambda _: picker.find_element(*day_locator), f"April 5 in {displayed}").click()
 
     def seed_event(self, title, day, start, end):
         return self.api("events", "POST", {
@@ -136,8 +142,10 @@ class CalfinitySystemTests(unittest.TestCase):
 
     def test_bb_02_invalid_credentials_show_error_without_calendars(self):
         self.sign_in("incorrect-password")
-        error = self.wait.until(conditions.visibility_of_element_located((By.ID, "input-error")))
-        self.assertIn("Invalid username or password", error.text)
+        self.wait.until(
+            conditions.text_to_be_present_in_element((By.TAG_NAME, "body"), "Invalid username or password"),
+            "Keycloak must report a credential error",
+        )
         self.assertFalse(self.browser.find_elements(By.CSS_SELECTOR, CALENDAR_VIEW))
         self.browser.get(FRONTEND)
         self.button("Sign in to Calfinity")
