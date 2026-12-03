@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from selenium import webdriver
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as conditions
@@ -54,6 +55,17 @@ class CalfinitySystemTests(unittest.TestCase):
         self.browser = webdriver.Chrome(options=options)
         self.addCleanup(self.browser.quit)
         self.browser.execute_cdp_cmd("Emulation.setTimezoneOverride", {"timezoneId": "UTC"})
+        self.browser.execute_cdp_cmd("Emulation.setEmulatedMedia", {
+            "features": [{"name": "prefers-reduced-motion", "value": "reduce"}],
+        })
+        self.browser.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
+            "source": """
+                window.calfinityTestErrors = [];
+                window.addEventListener('error', event => {
+                    if (event.message) window.calfinityTestErrors.push(event.message);
+                });
+            """,
+        })
         self.wait = WebDriverWait(self.browser, 15, poll_frequency=0.05)
 
     def api(self, path, method="GET", payload=None):
@@ -74,7 +86,23 @@ class CalfinitySystemTests(unittest.TestCase):
 
     def button(self, label):
         locator = (By.XPATH, f'//button[normalize-space(.)="{label}" or @aria-label="{label}"]')
-        return self.wait.until(conditions.element_to_be_clickable(locator), f"Button: {label}")
+        return self.wait_for(conditions.element_to_be_clickable(locator), f"Button: {label}")
+
+    def wait_for(self, condition, description):
+        try:
+            return self.wait.until(condition, description)
+        except TimeoutException as exc:
+            state = self.browser.execute_script("""
+                return {
+                    dialogs: [...document.querySelectorAll('[role=dialog],[role=alertdialog]')].map(
+                        node => ({label: node.getAttribute('aria-label'), text: node.innerText})
+                    ),
+                    inputs: [...document.querySelectorAll('input')].map(node => node.id),
+                    alerts: [...document.querySelectorAll('[role=alert]')].map(node => node.innerText),
+                    errors: window.calfinityTestErrors || [],
+                };
+            """)
+            raise AssertionError(f"{description} was unavailable. Browser state: {state}") from exc
 
     def open_meeting_week(self):
         # Open the plan's April 2027 calendar week on every run and after reload.
@@ -106,7 +134,7 @@ class CalfinitySystemTests(unittest.TestCase):
 
     def editor_input(self, field):
         locator = (By.CSS_SELECTOR, f'[aria-label="Event editor"] input[id$="-{field}"]')
-        return self.wait.until(conditions.visibility_of_element_located(locator), f"Event editor input: {field}")
+        return self.wait_for(conditions.visibility_of_element_located(locator), f"Event editor input: {field}")
 
     def set_time(self, field, value):
         # Native time inputs expose different keyboard segments across browser locales.
