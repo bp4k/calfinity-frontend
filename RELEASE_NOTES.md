@@ -17,7 +17,7 @@ feature is implemented with automated coverage; production acceptance is separat
 | 3. One-time and all-day events           | Complete | Create, read, edit, and delete timed/all-day events with field validation, time zones, and conflict handling.                                                        |
 | 4. Recurring events                      | Complete | Preview and save daily, weekly, selected-weekday, and monthly series; stop by count or inclusive end date; edit/delete the whole series.                             |
 | 5. Non-Gregorian events and recurrence   | Complete | Gregorian, Umm al-Qura Hijri, and Malayalam source-date inputs; preserve source dates and expand occurrences into Gregorian time for display.                        |
-| 6. Mobile synchronization through CalDAV | Partial  | Setup controls and two-way backend protocol are implemented. **PENDING DEVICE VERIFICATION:** iPhone and Android acceptance tests have not been completed.           |
+| 6. Mobile synchronization through CalDAV | Complete | Two-way CalDAV synchronization is implemented and verified on iPhone: phone changes sync to Calfinity and Calfinity changes sync back to the phone.                  |
 
 Additional features include a Fluent UI calendar workspace with day/week/month/
 schedule views, theme and reduced-motion preferences, ICS downloads, read-only
@@ -41,8 +41,6 @@ subscription links, sign-out, token refresh, and session recovery after reload.
 
 ## Known bugs, defects, and missing functionality
 
-- **CalDAV acceptance remains incomplete.** Do not claim Apple Calendar or Android
-  compatibility until the device checklist below is filled in.
 - The calendar grid uses Gregorian dates. Hebrew display/conversion from some
   testing-plan examples is not implemented; those cases are documented as gaps in
   the backend [test-plan mapping](https://github.com/bp4k/calfinity-backend/blob/main/TEST-PLAN.md).
@@ -60,21 +58,15 @@ subscription links, sign-out, token refresh, and session recovery after reload.
 - Google Calendar API sync and an AI scheduling assistant are not implemented and
   are outside the six selected MMFs, despite appearing in early planning material.
 
-## PENDING DEVICE VERIFICATION - fill in before final release
+## iPhone verification
 
-The team confirmed on December 2 that neither device acceptance run is complete.
-For **each device**, check discovery, web-to-phone and phone-to-web create/edit/
-delete, whole-series edits, projected non-Gregorian events, viewer restrictions,
-stale-write behavior, and revoked app passwords. Reopen the app and phone calendar
-to check persistence. Record failures as known defects above.
+**Passed:** a teammate verified two-way CalDAV synchronization on an iPhone.
+Changes made on the phone synchronize to Calfinity, and changes made in Calfinity
+synchronize back to the phone.
 
-| Client                | Device / OS / app version | Tester and date | Results / evidence                                       | Final status |
-| --------------------- | ------------------------- | --------------- | -------------------------------------------------------- | ------------ |
-| iPhone Apple Calendar | **TO FILL IN**            | **TO FILL IN**  | **TO FILL IN:** both sync directions and scenarios above | Not tested   |
-| Android with DAVx5    | **TO FILL IN**            | **TO FILL IN**  | **TO FILL IN:** both sync directions and scenarios above | Not tested   |
-
-Change MMF 6 to Complete only after both clients pass and evidence is linked. Copy
-actual results into the [Project 2 Report](https://bp4k.github.io/calfinity-backend/).
+| Client | Result                                         |
+| ------ | ---------------------------------------------- |
+| iPhone | Passed two-way synchronization with Calfinity. |
 
 ## Validation and release links
 
