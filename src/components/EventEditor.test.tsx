@@ -119,13 +119,31 @@ it('saves all-day dates with an exclusive end and no time fields', async () => {
   expect(body.timeZone).toBeUndefined()
 })
 
-it('validates fields before making requests', async () => {
+it('BB-07 blocks a blank title with otherwise valid fields', async () => {
   mount()
+  await fill()
+  await userEvent.clear(screen.getByLabelText('Event title'))
   await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(
     screen.getByLabelText('Event title').getAttribute('aria-invalid'),
   ).toBe('true')
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['BB-08', '08:00'],
+  ['BB-09', '09:00'],
+])('%s blocks a timed event ending at %s', async (_caseId, endTime) => {
+  mount()
+  await fill()
+  fireEvent.change(screen.getByLabelText('End time'), {
+    target: { value: endTime },
+  })
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
+
+  expect(await screen.findByText(/end.*after.*start/i)).toBeTruthy()
   expect(fetcher).not.toHaveBeenCalled()
 })
 
@@ -187,7 +205,7 @@ it('notifies the workspace about an expired session', async () => {
   ).toBe(true)
 })
 
-it('keeps the draft after a network failure and allows an explicit retry', async () => {
+it('BB-16 keeps the draft after a network failure and reports success only after retry', async () => {
   fetcher
     .mockRejectedValueOnce(new TypeError('Network failed'))
     .mockResolvedValueOnce(json({ id: 'saved' }, 201))
@@ -198,6 +216,7 @@ it('keeps the draft after a network failure and allows an explicit retry', async
     await screen.findByText(/Your event details are still here/),
   ).toBeTruthy()
   expect(fetcher).toHaveBeenCalledOnce()
+  expect(view.onCreated).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
   await waitFor(() => expect(view.onCreated).toHaveBeenCalledOnce())
 })

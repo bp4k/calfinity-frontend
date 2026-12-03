@@ -39,7 +39,7 @@ it('starts login from the welcome page', async () => {
   ).toBeTruthy()
   expect(screen.queryByText('Calendar workspace')).toBeNull()
 })
-it('loads the profile using callback credentials', async () => {
+it('BB-01 opens the workspace after a successful sign-in callback', async () => {
   vi.mocked(getProfile).mockResolvedValue(profile)
   render(<App initialAuth={{ accessToken: 'test', message: '' }} />)
   expect(screen.getByRole('status').textContent).toBe('Loading your profile…')
@@ -101,7 +101,7 @@ it('aborts the profile request on unmount', async () => {
   view.unmount()
   expect(signal.aborted).toBe(true)
 })
-it('shows callback errors without requesting a profile', () => {
+it('BB-02 shows a failed sign-in callback without exposing the workspace', () => {
   render(
     <App
       initialAuth={{
@@ -114,6 +114,7 @@ it('shows callback errors without requesting a profile', () => {
     'Login could not be completed.',
   )
   expect(getProfile).not.toHaveBeenCalled()
+  expect(screen.queryByText('Calendar workspace')).toBeNull()
 })
 it('shows login storage failures', async () => {
   vi.mocked(beginLogin).mockImplementation(() => {

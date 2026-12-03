@@ -148,6 +148,43 @@ it('hides a calendar’s events when it is switched off and remembers the choice
   ).toBe(false)
 })
 
+it('BB-18 renders a calendar with 100 returned occurrences on five fresh loads', async () => {
+  const start = new Date()
+  start.setHours(9, 0, 0, 0)
+  const occurrences = Array.from({ length: 100 }, (_, index) => ({
+    eventId: `event-${index}`,
+    calendarId: owner.id,
+    title: `Load test event ${index}`,
+    allDay: false,
+    gregorianStart: new Date(start.getTime() + index * 300_000).toISOString(),
+    gregorianEnd: new Date(
+      start.getTime() + (index + 1) * 300_000,
+    ).toISOString(),
+  }))
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+    json(String(input).includes('/occurrences?') ? occurrences : [owner]),
+  )
+
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const began = performance.now()
+    const view = mount()
+    try {
+      const calendar = await screen.findByLabelText('Calendar view')
+      await waitFor(() =>
+        expect(within(calendar).getAllByText(/^Load test event /)).toHaveLength(
+          100,
+        ),
+      )
+      expect(
+        performance.now() - began,
+        `calendar load ${attempt}`,
+      ).toBeLessThan(2000)
+    } finally {
+      view.unmount()
+    }
+  }
+})
+
 it('exports the visible range from the calendar menu and recovers from an expired session', async () => {
   const occurrences: string[] = []
   const exports: string[] = []
@@ -249,7 +286,7 @@ it('edits name and color, then deletes only after confirmation', async () => {
   expect(screen.getByRole('checkbox', { name: /^Family/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Renamed/ })).toBeNull()
 })
-it('retries failed loading', async () => {
+it('BB-17 reports a failed calendar load and allows retry', async () => {
   fetcher
     .mockRejectedValueOnce(new Error('Offline'))
     .mockResolvedValueOnce(json([]))

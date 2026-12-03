@@ -16,7 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('opens a stored event for editing and refreshes its visible occurrence after saving', async () => {
+it('BB-05 updates a stored event title and time and reloads its occurrence', async () => {
   const now = new Date()
   const sourceDate = {
     year: now.getFullYear(),
@@ -42,6 +42,11 @@ it('opens a stored event for editing and refreshes its visible occurrence after 
     sourceEnd: { ...sourceDate, time: '10:00:00' },
   }
   const rangeUrls: string[] = []
+  const date = new Date(
+    Date.UTC(sourceDate.year, sourceDate.month - 1, sourceDate.day),
+  )
+    .toISOString()
+    .slice(0, 10)
   const fetcher = vi.fn(
     async (input: RequestInfo | URL, options?: RequestInit) => {
       const url = String(input)
@@ -61,22 +66,8 @@ it('opens a stored event for editing and refreshes its visible occurrence after 
             calendarId: 'one',
             title: stored.title,
             allDay: false,
-            gregorianStart: new Date(
-              Date.UTC(
-                sourceDate.year,
-                sourceDate.month - 1,
-                sourceDate.day,
-                9,
-              ),
-            ).toISOString(),
-            gregorianEnd: new Date(
-              Date.UTC(
-                sourceDate.year,
-                sourceDate.month - 1,
-                sourceDate.day,
-                10,
-              ),
-            ).toISOString(),
+            gregorianStart: `${date}T${stored.sourceStart.time}Z`,
+            gregorianEnd: `${date}T${stored.sourceEnd.time}Z`,
           },
         ]
       }
@@ -96,11 +87,19 @@ it('opens a stored event for editing and refreshes its visible occurrence after 
   )
   await userEvent.clear(screen.getByLabelText('Event title'))
   await userEvent.type(screen.getByLabelText('Event title'), 'Updated meeting')
+  fireEvent.change(screen.getByLabelText('Start time'), {
+    target: { value: '11:00' },
+  })
+  fireEvent.change(screen.getByLabelText('End time'), {
+    target: { value: '12:00' },
+  })
   await userEvent.click(screen.getByRole('button', { name: 'Save event' }))
   expect(await screen.findByText('Event updated.')).toBeTruthy()
   expect(screen.queryByRole('form', { name: 'Edit event' })).toBeNull()
   expect(await screen.findByText('Updated meeting')).toBeTruthy()
   expect(screen.queryByText('Original meeting')).toBeNull()
+  expect(stored.sourceStart.time).toBe('11:00:00')
+  expect(stored.sourceEnd.time).toBe('12:00:00')
   expect(rangeUrls).toHaveLength(2)
   expect(rangeUrls[1]).toBe(rangeUrls[0])
   expect(
@@ -108,7 +107,7 @@ it('opens a stored event for editing and refreshes its visible occurrence after 
   ).toHaveLength(0)
 })
 
-it('creates an event and reloads the same visible occurrence range', async () => {
+it('BB-03 / BB-04 creates an event and displays it again after reloading', async () => {
   const calendar = {
     id: 'one',
     name: 'Work',
@@ -158,7 +157,9 @@ it('creates an event and reloads the same visible occurrence range', async () =>
     },
   )
   vi.stubGlobal('fetch', fetcher)
-  render(<CalendarWorkspace accessToken="token" onLogin={vi.fn()} />)
+  const mount = () =>
+    render(<CalendarWorkspace accessToken="token" onLogin={vi.fn()} />)
+  const view = mount()
   await userEvent.click(
     await screen.findByRole('button', { name: 'New event' }),
   )
@@ -180,6 +181,13 @@ it('creates an event and reloads the same visible occurrence range', async () =>
     calendarId: 'one',
     sourceSystem: 'GREGORIAN',
   })
+  view.unmount()
+  mount()
+  expect(await screen.findByText('Planning session')).toBeTruthy()
+  expect(occurrenceUrls[2]).toBe(occurrenceUrls[0])
+  expect(
+    fetcher.mock.calls.filter(([, options]) => options?.method === 'POST'),
+  ).toHaveLength(1)
 })
 
 function deletionSetup(role = 'OWNER') {
