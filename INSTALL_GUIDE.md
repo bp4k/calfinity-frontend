@@ -129,7 +129,8 @@ npm run format:check
 For the real-stack browser cases, follow
 [Project 2 browser tests](LOCALDEV.md#project-2-browser-tests). Use an isolated local
 database: the suite prepares test users/calendars and is not intended for production.
-CalDAV phone verification remains **pending**; record it in the
+iPhone two-way CalDAV sync is confirmed by a teammate. **Android/DAVx5 and the
+remaining device checks are pending**; record detailed results in the
 [Release Notes](RELEASE_NOTES.md#pending-device-verification---fill-in-before-final-release).
 
 ## GCP deployment

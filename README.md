@@ -168,7 +168,8 @@ for source deployment, build-time API configuration, and secrets handling.
 Login/callback handling, profile loading, and calendar management are implemented.
 Calendar views, event management, owner-managed membership controls, and invitation
 acceptance are implemented. Non-Gregorian event inputs and recurrence are implemented with the paired backend
-recurrence change. Live integration and device verification remain follow-up work.
+recurrence change. iPhone two-way CalDAV sync has been confirmed by a teammate;
+Android/DAVx5 verification and the remaining device checks are still pending.
 
 ## Authentication setup
 
@@ -396,7 +397,8 @@ was verified on disk.
 
 ICS download is a one-way export. Read-only subscription links and two-way
 CalDAV are separate features described below. Google Calendar API integration is
-outside the selected MMFs; real-device CalDAV verification remains pending.
+outside the selected MMFs. iPhone two-way CalDAV sync is confirmed;
+Android/DAVx5 verification and the remaining device checks are pending.
 
 Manual verification: with a running backend and a signed-in account, select an owned
 or shared calendar, navigate to a known range, and export. Confirm the file imports
@@ -453,9 +455,10 @@ and unbounded rules rejected. No Google provider setup is involved.
 The testing document excludes external synchronization. Automated component tests
 cover credential creation/revocation, one-time display, loading/authentication
 failures, cancellation and duplicate submissions. Backend tests cover protocol
-behavior. A real iPhone/Android check remains necessary: connect, create/edit/delete
-from both ends, sync a recurring series, check viewer restrictions, and revoke a
-device password. Guides: https://support.apple.com/en-ie/guide/iphone/ipha0d932e96/26/ios/26
+behavior. A teammate confirmed that iPhone changes sync to Calfinity and Calfinity
+changes sync to the iPhone. Android/DAVx5 is still unverified. The remaining
+device checklist covers detailed create/edit/delete results, recurring series,
+viewer restrictions, and app-password revocation. Guides: https://support.apple.com/en-ie/guide/iphone/ipha0d932e96/26/ios/26
 and https://manual.davx5.com/accounts_collections.html.
 
 ## Hijri and Malayalam event dates
@@ -495,7 +498,8 @@ Tests cover non-Gregorian creation/editing, source-date payloads including Malay
 day 32, source recurrence end dates, preview/save parity, source-system changes,
 validation, and cancellation. Backend tests compare preview with persisted range
 reads and cover month/year boundaries, short months, DST, limits, and exports.
-Live PostgreSQL/Keycloak and phone verification remain separate. Non-Gregorian
+Live PostgreSQL/Keycloak and specific non-Gregorian phone checks remain separate
+from the confirmed general iPhone sync test. Non-Gregorian
 recurring CalDAV resources expose explicit projected dates; date/metadata edits
 from a phone are rejected. Edit these whole series through the web editor. Device
 deletion still removes the whole series under the existing permissions.
