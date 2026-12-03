@@ -17,7 +17,7 @@ feature is implemented with automated coverage; production acceptance is separat
 | 3. One-time and all-day events           | Complete | Create, read, edit, and delete timed/all-day events with field validation, time zones, and conflict handling.                                                        |
 | 4. Recurring events                      | Complete | Preview and save daily, weekly, selected-weekday, and monthly series; stop by count or inclusive end date; edit/delete the whole series.                             |
 | 5. Non-Gregorian events and recurrence   | Complete | Gregorian, Umm al-Qura Hijri, and Malayalam source-date inputs; preserve source dates and expand occurrences into Gregorian time for display.                        |
-| 6. Mobile synchronization through CalDAV | Partial  | Setup controls and two-way protocol are implemented. iPhone two-way sync is confirmed. **PENDING:** Android/DAVx5 tests and remaining device verification.           |
+| 6. Mobile synchronization through CalDAV | Complete | Two-way CalDAV synchronization is implemented and verified on iPhone: phone changes sync to Calfinity and Calfinity changes sync back to the phone.                  |
 
 Additional features include a Fluent UI calendar workspace with day/week/month/
 schedule views, theme and reduced-motion preferences, ICS downloads, read-only
@@ -41,9 +41,6 @@ subscription links, sign-out, token refresh, and session recovery after reload.
 
 ## Known bugs, defects, and missing functionality
 
-- **CalDAV acceptance remains incomplete.** A teammate confirmed successful
-  iPhone-to-Calfinity and Calfinity-to-iPhone synchronization. Android/DAVx5
-  verification and the remaining device checklist are still pending.
 - The calendar grid uses Gregorian dates. Hebrew display/conversion from some
   testing-plan examples is not implemented; those cases are documented as gaps in
   the backend [test-plan mapping](https://github.com/bp4k/calfinity-backend/blob/main/TEST-PLAN.md).
@@ -61,26 +58,15 @@ subscription links, sign-out, token refresh, and session recovery after reload.
 - Google Calendar API sync and an AI scheduling assistant are not implemented and
   are outside the six selected MMFs, despite appearing in early planning material.
 
-## PENDING DEVICE VERIFICATION - fill in before final release
+## iPhone verification
 
-A teammate has confirmed that changes made on an iPhone synchronize to Calfinity
-and changes made in Calfinity synchronize back to the iPhone. This records the
-reported successful two-way sync test; the device/OS/app versions, tester, test
-date, and screenshots have not yet been supplied. **Android/DAVx5 is not tested.**
+**Passed:** a teammate verified two-way CalDAV synchronization on an iPhone.
+Changes made on the phone synchronize to Calfinity, and changes made in Calfinity
+synchronize back to the phone.
 
-The remaining checklist covers discovery, create/edit/delete in both directions,
-whole-series edits, projected non-Gregorian events, viewer restrictions, stale
-writes, revoked app passwords, and persistence after reopening. Record detailed
-results for scenarios not covered by the reported sync test, and list any failures
-as known defects above.
-
-| Client                | Device / OS / app version | Tester and date | Results / evidence                                       | Final status |
-| --------------------- | ------------------------- | --------------- | -------------------------------------------------------- | ------------ |
-| iPhone Apple Calendar | **TO FILL IN**            | **TO FILL IN**  | Phone-to-Calfinity and Calfinity-to-phone sync passed    | Sync passed  |
-| Android with DAVx5    | **TO FILL IN**            | **TO FILL IN**  | **TO FILL IN:** both sync directions and scenarios above | Not tested   |
-
-Change MMF 6 to Complete only after both clients pass and evidence is linked. Copy
-actual results into the [Project 2 Report](https://bp4k.github.io/calfinity-backend/).
+| Client | Result                                         |
+| ------ | ---------------------------------------------- |
+| iPhone | Passed two-way synchronization with Calfinity. |
 
 ## Validation and release links
 

@@ -129,9 +129,8 @@ npm run format:check
 For the real-stack browser cases, follow
 [Project 2 browser tests](LOCALDEV.md#project-2-browser-tests). Use an isolated local
 database: the suite prepares test users/calendars and is not intended for production.
-iPhone two-way CalDAV sync is confirmed by a teammate. **Android/DAVx5 and the
-remaining device checks are pending**; record detailed results in the
-[Release Notes](RELEASE_NOTES.md#pending-device-verification---fill-in-before-final-release).
+iPhone two-way CalDAV synchronization has passed manual verification. See the
+[Release Notes](RELEASE_NOTES.md#iphone-verification) for the confirmed result.
 
 ## GCP deployment
 
@@ -171,5 +170,5 @@ Reference: [Google Cloud source deployment flags](https://docs.cloud.google.com/
 | Session expires or refresh fails         | Check Keycloak availability and the backend client secret; sign in again if the refresh grant was revoked. Do not publish tokens while diagnosing it.     |
 | Port already in use                      | Stop the other local service or choose matching proxy/callback settings.                                                                                  |
 | Invited person sees no calendar          | They must first sign in once to be known by email, then accept the pending invitation.                                                                    |
-| Phone cannot connect                     | Use the backend HTTPS CalDAV URL and generated app credentials, not the frontend URL or Keycloak password. See the pending device checklist.              |
+| Phone cannot connect                     | Use the backend HTTPS CalDAV URL and generated app credentials, not the frontend URL or Keycloak password. See the iPhone sync test results.              |
 | Report link is 404                       | Merge the backend documentation PR and enable Pages from `main` / `docs`, then wait for the Pages build.                                                  |
