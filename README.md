@@ -480,7 +480,9 @@ Daily and weekly intervals advance actual days/weeks. Selected weekdays use the
 converted date's actual weekday (checked by the backend). Monthly rules advance
 source months and keep the original day; months without that day are skipped,
 not clamped. For example, a Hijri day-30 series does not drift to day 29 after a
-short month. Counts include the first occurrence; until is inclusive; when both
+short month. Yearly rules advance source years and retain the original month/day; years
+without that date are skipped without consuming the count. For example, Gregorian
+February 29 repeats on the next matching leap year. Counts include the first occurrence; until is inclusive; when both
 are provided the earlier limit wins. Backend series limits and supported-calendar
 ranges apply to the whole saved series. Whole-series editing/removal is supported;
 individual-instance exceptions are not.

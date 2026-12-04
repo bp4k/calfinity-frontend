@@ -44,6 +44,7 @@ const REPEAT_OPTIONS: ChoiceOption[] = [
   { value: 'WEEKLY', label: 'Weekly' },
   { value: 'SELECTED_DAYS', label: 'Selected weekdays' },
   { value: 'MONTHLY', label: 'Monthly' },
+  { value: 'YEARLY', label: 'Yearly' },
 ]
 
 function localDate(date: Date) {
@@ -694,6 +695,7 @@ export default function EventEditor({
                 <Label htmlFor={`${id}-interval`}>Repeat interval</Label>
                 <Input
                   id={`${id}-interval`}
+                  aria-describedby={`${id}-interval-unit`}
                   type="number"
                   min="1"
                   step="1"
@@ -701,6 +703,16 @@ export default function EventEditor({
                   onChange={(_, data) => change('repeatInterval', data.value)}
                 />
               </div>
+              <Caption1 id={`${id}-interval-unit`}>
+                {/* IU1: yearly; IU2: monthly; IU3: daily. Each ternary has one condition. */}
+                {draft.repeat === 'YEARLY'
+                  ? 'Interval in years of the selected calendar'
+                  : draft.repeat === 'MONTHLY'
+                    ? 'Interval in months of the selected calendar'
+                    : draft.repeat === 'DAILY'
+                      ? 'Interval in days'
+                      : 'Interval in weeks'}
+              </Caption1>
               {draft.repeat === 'SELECTED_DAYS' && (
                 <fieldset className="plain-fieldset weekday-toggles">
                   <legend>
@@ -760,9 +772,9 @@ export default function EventEditor({
               />
               <Caption1 as="p" className="muted">
                 Enter a count, an end date, or both. The earlier limit wins. The
-                first event counts; monthly repeats use the selected calendar
-                and skip months without that date. Weekdays refer to the actual
-                day of the week after conversion.
+                first event counts; monthly and yearly repeats use the selected
+                calendar and skip dates that do not exist. Weekdays refer to the
+                actual day of the week after conversion.
               </Caption1>
               <Button
                 type="button"
