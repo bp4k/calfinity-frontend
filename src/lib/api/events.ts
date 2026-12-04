@@ -1,8 +1,13 @@
 import type { createApiClient, RequestOptions } from './client'
 
 export type CalendarSystem = 'GREGORIAN' | 'HIJRI' | 'MALAYALAM'
+/**
+ * Source-calendar recurrence unit. YEARLY advances from the original month/day
+ * by source years and skips nonexistent dates without consuming the count.
+ * The backend expands dates; preview and save send the same rule unchanged.
+ */
 export type RecurrenceFrequency =
-  'DAILY' | 'WEEKLY' | 'SELECTED_DAYS' | 'MONTHLY'
+  'DAILY' | 'WEEKLY' | 'SELECTED_DAYS' | 'MONTHLY' | 'YEARLY'
 
 /** Source-calendar fields, not a JavaScript Date or an already converted UTC date. */
 export interface SourceDateDto {

@@ -199,3 +199,41 @@ it.each([
     ).toBeTruthy()
   },
 )
+
+/** Yearly rules preserve source dates; the backend owns skipping invalid years. */
+it.each([
+  ['GREGORIAN', '2024-02-29'],
+  ['HIJRI', '1445-09-30'],
+  ['MALAYALAM', '1201-12-32'],
+] as const)(
+  'builds a yearly %s rule without projecting source dates',
+  (sourceSystem, startDate) => {
+    const result = eventRequest(
+      {
+        ...draft,
+        sourceSystem,
+        startDate,
+        endDate: '',
+        endTime: '',
+        repeat: 'YEARLY',
+        repeatInterval: '2',
+        repeatCount: '3',
+        repeatUntil: startDate,
+        repeatDays: ['MONDAY'],
+      },
+      'calendar',
+    )
+    expect(result.errors).toEqual({})
+    expect(result.request.recurrence).toEqual({
+      frequency: 'YEARLY',
+      interval: 2,
+      occurrenceCount: 3,
+      endDate: {
+        year: Number(startDate.slice(0, 4)),
+        month: Number(startDate.slice(5, 7)),
+        day: Number(startDate.slice(8, 10)),
+      },
+    })
+    expect(result.request.recurrence).not.toHaveProperty('daysOfWeek')
+  },
+)

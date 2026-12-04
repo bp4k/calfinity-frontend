@@ -18,6 +18,7 @@ const REPEAT_LABELS: Record<string, string> = {
   WEEKLY: 'Weekly',
   SELECTED_DAYS: 'Selected weekdays',
   MONTHLY: 'Monthly',
+  YEARLY: 'Yearly',
 }
 const SYSTEM_LABELS: Record<string, string> = {
   HIJRI: 'Hijri (Umm al-Qura)',
@@ -390,7 +391,7 @@ it('does not fetch an event for a viewer', () => {
   expect(fetcher).not.toHaveBeenCalled()
 })
 
-it.each(['DAILY', 'WEEKLY', 'SELECTED_DAYS', 'MONTHLY'])(
+it.each(['DAILY', 'WEEKLY', 'SELECTED_DAYS', 'MONTHLY', 'YEARLY'])(
   'previews and saves the same %s rule without saving during preview',
   async (frequency) => {
     const occurrences = [
